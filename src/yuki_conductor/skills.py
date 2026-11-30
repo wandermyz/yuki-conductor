@@ -40,7 +40,8 @@ therefore no skills, by default.
 Finally, an optional personal prompt at ``workspace/system-prompt.md`` is
 appended verbatim. It lives outside the repo, so it can carry usage guidance for
 private capabilities (internal CLIs, MCP servers) that must not be committed
-here.
+here. After it come the instructions configured for the run's project in the
+Projects view, if any (``ProjectStore.for_cwd``).
 """
 
 import logging
@@ -55,6 +56,7 @@ from yuki_conductor.config import (
     USER_SKILLS_DIR,
     project_dir,
 )
+from yuki_conductor.store import ProjectStore
 
 logger = logging.getLogger(__name__)
 
@@ -428,22 +430,27 @@ def system_prompt(
         *_conversation_section(conversation_key),
         *_taskboard_section(task_id),
     ]
-    return _with_workspace_prompt("\n".join(lines))
+    return _finish("\n".join(lines), cwd)
 
 
-def core_prompt(conversation_key: str | None = None, task_id: int | None = None) -> str:
+def core_prompt(
+    conversation_key: str | None = None,
+    task_id: int | None = None,
+    cwd: Path | str | None = None,
+) -> str:
     """The part of the system prompt every harness needs, without skills.
 
     Harnesses that list skills natively (pi) get only this: the attachment tag
-    contract, the conversation id for `yuki-conductor send`, and the workspace
-    prompt. Without it, file replies and pushes break.
+    contract, the conversation id for `yuki-conductor send`, the workspace
+    prompt and the project's instructions. Without it, file replies and pushes
+    break.
     """
     lines = [
         f"{_INTRO}\n\n{_ATTACHMENTS}\n\n{_data_dirs()}",
         *_conversation_section(conversation_key),
         *_taskboard_section(task_id),
     ]
-    return _with_workspace_prompt("\n".join(lines))
+    return _finish("\n".join(lines), cwd)
 
 
 _CODEX_SKILLS_INTRO = (
@@ -476,9 +483,24 @@ def codex_prompt(
             f"- `{s.name}` ({s.source / 'SKILL.md'}) — {s.description}" for s in resolved
         )
     lines.extend([*_conversation_section(conversation_key), *_taskboard_section(task_id)])
-    return _with_workspace_prompt("\n".join(lines))
+    return _finish("\n".join(lines), cwd)
 
 
-def _with_workspace_prompt(prompt: str) -> str:
-    workspace = _workspace_prompt()
-    return f"{prompt}\n\n{workspace}" if workspace else prompt
+def _project_instructions(cwd: Path | str | None) -> str | None:
+    """The instructions configured for the project `cwd` is in, rendered."""
+    if cwd is None:
+        return None
+    project = ProjectStore().for_cwd(str(cwd))
+    if project is None or not project["instructions"].strip():
+        return None
+    logger.info("Appending project instructions for %s", project["name"])
+    return (
+        f"## Project instructions: {project['name']}\n\n"
+        f"{project['instructions'].strip()}"
+    )
+
+
+def _finish(prompt: str, cwd: Path | str | None) -> str:
+    """Append the workspace prompt, then the project's instructions."""
+    extras = [x for x in (_workspace_prompt(), _project_instructions(cwd)) if x]
+    return "\n\n".join([prompt, *extras])

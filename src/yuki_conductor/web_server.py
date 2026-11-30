@@ -443,6 +443,16 @@ def create_api() -> FastAPI:
         project_store.reorder(body.names)
         return {"ok": True}
 
+    class ProjectUpdate(BaseModel):
+        instructions: str
+
+    @api.patch("/api/projects/{name}")
+    def update_project(name: str, body: ProjectUpdate):
+        """Set the instructions appended to the system prompt of the project's runs."""
+        if not project_store.set_instructions(name, body.instructions):
+            raise HTTPException(status_code=404, detail="Project not found")
+        return {"ok": True}
+
     @api.delete("/api/projects/{name}")
     def remove_project(name: str):
         if not project_store.remove(name):

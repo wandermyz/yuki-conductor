@@ -735,6 +735,72 @@
   color: #e03131;
 }
 
+.project-config-btn {
+  font-size: 15px;
+}
+
+.project-item-badge {
+  margin-left: 8px;
+  padding: 1px 6px;
+  font-size: 11px;
+  font-weight: 400;
+  border-radius: 4px;
+  background: var(--accent-bg);
+  color: var(--accent);
+  vertical-align: middle;
+}
+
+/* ---- Project configuration ---- */
+
+.project-config-name {
+  margin: 0 0 4px;
+  font-size: 18px;
+}
+
+.project-config-path {
+  margin-bottom: 20px;
+  white-space: normal;
+  word-break: break-all;
+}
+
+.project-config-label {
+  display: block;
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--text-h);
+}
+
+.project-config-hint {
+  margin: 4px 0 8px;
+  font-size: 13px;
+  color: var(--text);
+}
+
+.project-config-textarea {
+  width: 100%;
+  box-sizing: border-box;
+  resize: vertical;
+  min-height: 160px;
+  margin-bottom: 12px;
+  font-family: var(--mono, ui-monospace, SFMono-Regular, Menlo, monospace);
+  font-size: 14px;
+  line-height: 1.5;
+}
+
+.project-form-actions {
+  align-items: center;
+}
+
+.project-config-status {
+  font-size: 13px;
+  color: var(--text);
+}
+
+.project-config-error {
+  font-size: 13px;
+  color: #e03131;
+}
+
 /* ---- Folder picker ---- */
 
 .project-path-row {

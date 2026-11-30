@@ -150,3 +150,29 @@ def test_new_project_goes_to_top(tmp_path):
     store.reorder(["a", "b"])
     store.add("c", "/c")
     assert [p["name"] for p in store.list_all()] == ["c", "a", "b"]
+
+
+def test_project_instructions_survive_re_add(tmp_path):
+    store = ProjectStore(tmp_path / "test.db")
+    store.add("a", "/a")
+    assert store.list_all()[0]["instructions"] == ""
+    assert store.set_instructions("a", "Be terse.")
+    store.add("a", "/a2")
+    assert store.list_all() == [{"name": "a", "path": "/a2", "instructions": "Be terse."}]
+    assert not store.set_instructions("missing", "x")
+
+
+def test_project_for_cwd_picks_innermost_containing_project(tmp_path):
+    store = ProjectStore(tmp_path / "test.db")
+    repo = tmp_path / "repo"
+    inner = repo / "packages" / "web"
+    worktree = repo / ".claude" / "worktrees" / "task-1"
+    for d in (inner, worktree):
+        d.mkdir(parents=True)
+    store.add("repo", str(repo))
+    store.add("web", str(inner))
+    assert store.for_cwd(str(worktree))["name"] == "repo"
+    assert store.for_cwd(str(repo))["name"] == "repo"
+    assert store.for_cwd(str(inner / "src"))["name"] == "web"
+    assert store.for_cwd(str(tmp_path / "repo-other")) is None
+    assert store.for_cwd(str(tmp_path)) is None
