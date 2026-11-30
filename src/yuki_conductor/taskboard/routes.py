@@ -57,6 +57,8 @@ def serialize_task(
         "model": task.model,
         "harness_enabled": task.harness in HARNESSES,
         "use_worktree": task.use_worktree,
+        "sparse_preset": task.sparse_preset,
+        "sparse_paths": task.sparse_paths,
         "wait_for_mcp": task.wait_for_mcp,
         "skip_permissions": task.skip_permissions,
         "status": task.status,
@@ -141,6 +143,9 @@ class TaskCreate(BaseModel):
     parent_task_id: int | None = None
     draft: bool = False  # saved, but not queued for pickup
     depends_on: list[int] = []  # task ids that must be Done before pickup
+    # A sparse preset of the project; null: full checkout. Left out: the
+    # parent's (for a follow-up) or the project's default.
+    sparse_preset: str | None = None
 
 
 class TaskEdit(BaseModel):
@@ -155,6 +160,7 @@ class TaskEdit(BaseModel):
     attachments: list[str] | None = None  # the full new list of paths
     attachment_ids: list[str] = []  # /api/uploads ids (web), added to the list
     depends_on: list[int] | None = None  # the full new list
+    sparse_preset: str | None = None  # null: full checkout
 
 
 class CommentCreate(BaseModel):
@@ -216,6 +222,11 @@ def create_task(body: TaskCreate):
         parent_task_id=body.parent_task_id,
         draft=body.draft,
         depends_on=body.depends_on,
+        sparse_preset=(
+            body.sparse_preset
+            if "sparse_preset" in body.model_fields_set
+            else actions.PROJECT_DEFAULT
+        ),
     )
     return serialize_task(task, comment_count=0)
 
@@ -270,7 +281,7 @@ def get_task(task_id: int):
 @router.patch("/api/tasks/{task_id}")
 def edit_task(task_id: int, body: TaskEdit):
     fields = {k: getattr(body, k) for k in body.model_fields_set - {"attachment_ids"}}
-    nulls = [k for k, v in fields.items() if v is None and k not in {"attachments", "model"}]
+    nulls = [k for k, v in fields.items() if v is None and k not in {"attachments", "model", "sparse_preset"}]
     if nulls:
         raise HTTPException(status_code=400, detail=f"Can't clear: {', '.join(nulls)}")
     if "attachments" in fields or body.attachment_ids:

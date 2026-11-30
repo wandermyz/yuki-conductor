@@ -11,6 +11,7 @@ import threading
 from pathlib import Path
 
 from yuki_conductor.task_store import Task
+from yuki_conductor.taskboard.sparse import ALWAYS_SPARSE
 
 logger = logging.getLogger(__name__)
 
@@ -126,14 +127,50 @@ def _create(task: Task, repo: str) -> tuple[str, str]:
         # A restart between `worktree add` and saving it, or a worktree
         # removed by hand: the branch holds the work, so check it out again.
         _git(repo, "worktree", "prune")
-        _git(repo, "worktree", "add", str(path), branch)
+        ref_args = [branch]
     elif _ref_exists(repo, f"refs/remotes/origin/{branch}"):
         # A reopened task whose PR is still open: carry on from the pushed work.
-        _git(repo, "worktree", "add", str(path), "-b", branch, f"origin/{branch}")
+        ref_args = ["-b", branch, f"origin/{branch}"]
     else:
-        _git(repo, "worktree", "add", str(path), "-b", branch, f"origin/{base}")
-    logger.info("Task #%s: worktree %s on %s from origin/%s", task.id, path, branch, base)
+        ref_args = ["-b", branch, f"origin/{base}"]
+    # Added without files, so the sparseness is settled before anything is
+    # written: a sparse task never writes the whole tree only to delete it.
+    _git(repo, "worktree", "add", "--no-checkout", str(path), *ref_args)
+    try:
+        _checkout(task, str(path))
+    except WorktreeError:
+        try:
+            _remove_worktree(repo, path)
+        except WorktreeError:
+            logger.exception("Task #%s: couldn't remove the half-built worktree", task.id)
+        raise
+    sparse = f" (sparse: {', '.join(task.sparse_paths)})" if task.sparse_paths else ""
+    logger.info(
+        "Task #%s: worktree %s on %s from origin/%s%s", task.id, path, branch, base, sparse
+    )
     return str(path), branch
+
+
+def _checkout(task: Task, path: str) -> None:
+    """Fill a `--no-checkout` worktree: only the task's sparse paths, or
+    everything. Sparseness is per worktree, so the main checkout is untouched.
+
+    Since git 2.36 a new worktree copies a sparse main checkout's patterns, so
+    a full checkout turns that off explicitly: "full" means full.
+    """
+    if task.sparse_paths:
+        _git(path, "sparse-checkout", "set", "--cone", *task.sparse_paths, *ALWAYS_SPARSE)
+    elif _is_sparse(path):
+        _git(path, "sparse-checkout", "disable")
+    _git(path, "checkout")
+
+
+def _is_sparse(path: str) -> bool:
+    return subprocess.run(
+        ["git", "-C", path, "config", "--bool", "core.sparseCheckout"],
+        capture_output=True,
+        text=True,
+    ).stdout.strip() == "true"
 
 
 def _remove_worktree(repo: str, path: Path) -> None:

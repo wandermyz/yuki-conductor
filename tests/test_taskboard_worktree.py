@@ -279,3 +279,76 @@ def test_reopen_starts_a_new_worktree(repo, monkeypatch, pr_state):
         assert git(path, "rev-parse", "HEAD") == git(repo, "rev-parse", f"origin/{branch}")
     with pytest.raises(actions.BoardError):
         actions.reopen(task.id)  # not Done any more
+
+
+@pytest.fixture
+def tree_repo(repo, tmp_path):
+    """`repo` with a few directories on origin/trunk."""
+    seed = tmp_path / "seed"
+    git(seed, "pull", "-q", "origin", "trunk")
+    for rel in ("services/pay/a", "services/ledger/a", "libs/common/a", "docs/a", ".claude/skills/a", "README.md"):
+        f = seed / rel
+        f.parent.mkdir(parents=True, exist_ok=True)
+        f.write_text("x")
+    git(seed, "add", "-A")
+    git(seed, "-c", "user.email=t@t", "-c", "user.name=t", "commit", "-m", "tree")
+    git(seed, "push", "origin", "HEAD:trunk")
+    git(repo, "pull", "-q", "origin", "trunk")
+    return repo
+
+
+def _on_disk(path):
+    return sorted(p.name for p in Path(path).iterdir() if p.name != ".git")
+
+
+def _sparse_task(paths=("services/pay", "libs/common")):
+    task = _task()
+    return taskboard.store.update_fields(task.id, sparse_preset="pay", sparse_paths=list(paths))
+
+
+def test_sparse_worktree_has_only_its_dirs(tree_repo):
+    path, _ = ensure_worktree(_sparse_task(), str(tree_repo))
+    assert _on_disk(path) == [".claude", "README.md", "libs", "services"]
+    assert _on_disk(Path(path) / "services") == ["pay"]
+    assert git(path, "status", "--porcelain") == ""
+    # The main checkout keeps every file.
+    assert _on_disk(tree_repo) == [".claude", "README.md", "docs", "libs", "services"]
+    assert "not sparse" in subprocess.run(
+        ["git", "-C", str(tree_repo), "sparse-checkout", "list"], capture_output=True, text=True
+    ).stderr
+
+
+def test_full_checkout_is_full_even_when_the_main_checkout_is_sparse(tree_repo):
+    git(tree_repo, "sparse-checkout", "set", "--cone", "docs")
+    path, _ = ensure_worktree(_task(), str(tree_repo))
+    assert _on_disk(path) == [".claude", "README.md", "docs", "libs", "services"]
+    assert git(path, "config", "--bool", "core.sparseCheckout") == "false"
+
+
+def test_reopened_task_on_its_pushed_branch_stays_sparse(tree_repo):
+    task = _sparse_task(["docs"])
+    path, branch = ensure_worktree(task, str(tree_repo))
+    git(path, "push", "origin", branch)
+    git(tree_repo, "worktree", "remove", "--force", path)
+    git(tree_repo, "branch", "-D", branch)
+    task = taskboard.store.update_fields(task.id, branch=branch, worktree_path=None)
+    path2, _ = ensure_worktree(task, str(tree_repo))
+    assert _on_disk(path2) == [".claude", "README.md", "docs"]
+
+
+def test_failed_sparse_setup_removes_the_half_built_worktree(tree_repo, monkeypatch):
+    real = worktree._git
+
+    def failing(repo, *args):
+        if args[:1] == ("sparse-checkout",):
+            raise WorktreeError("boom")
+        return real(repo, *args)
+
+    monkeypatch.setattr(worktree, "_git", failing)
+    task = _sparse_task()
+    with pytest.raises(WorktreeError, match="boom"):
+        ensure_worktree(task, str(tree_repo))
+    assert not worktree.worktree_path(str(tree_repo), task.id).exists()
+    monkeypatch.setattr(worktree, "_git", real)
+    path, _ = ensure_worktree(task, str(tree_repo))
+    assert _on_disk(Path(path) / "services") == ["pay"]

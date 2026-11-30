@@ -10,6 +10,9 @@ from yuki_conductor.taskboard.transitions import claim, transition
 
 
 class FakeProjects:
+    def presets(self, name):
+        return []
+
     def get_path(self, name):
         return {"proj": "/repo", "other": "/other"}.get(name)
 
@@ -539,3 +542,60 @@ def test_dependency_validation(client):
     r = client.patch(f"/api/tasks/{c['id']}", json={"depends_on": [a["id"]]})
     assert r.status_code == 200 and r.json()["depends_on"] == [a["id"]]
     assert client.patch(f"/api/tasks/{c['id']}", json={"depends_on": None}).status_code == 400
+
+
+PRESETS = {
+    "proj": [
+        {"name": "pay", "paths": ["services/pay", "libs/common"], "is_default": True},
+        {"name": "web", "paths": ["apps/web"], "is_default": False},
+    ],
+    "other": [{"name": "docs", "paths": ["docs"], "is_default": False}],
+}
+
+
+@pytest.fixture
+def sparse_client(client, monkeypatch):
+    monkeypatch.setattr(FakeProjects, "presets", lambda self, name: PRESETS.get(name, []))
+    return client
+
+
+def _checkout(task):
+    return task["sparse_preset"], task["sparse_paths"]
+
+
+def test_create_picks_the_project_default_preset(sparse_client):
+    assert _checkout(_create(sparse_client)) == ("pay", ["services/pay", "libs/common"])
+    assert _checkout(_create(sparse_client, sparse_preset="web")) == ("web", ["apps/web"])
+    assert _checkout(_create(sparse_client, sparse_preset=None)) == (None, [])
+    assert _checkout(_create(sparse_client, project="other")) == (None, [])
+    # Only a worktree can be sparse.
+    assert _checkout(_create(sparse_client, use_worktree=False, sparse_preset="web")) == (None, [])
+    r = sparse_client.post("/api/tasks", json={"title": "x", "project": "proj", "sparse_preset": "nope"})
+    assert r.status_code == 400 and "no sparse preset 'nope'" in r.json()["detail"]
+
+
+def test_preset_is_a_snapshot(sparse_client, monkeypatch):
+    task = _create(sparse_client, sparse_preset="web")
+    monkeypatch.setitem(PRESETS, "proj", [])
+    assert _checkout(sparse_client.get(f"/api/tasks/{task['id']}").json()) == ("web", ["apps/web"])
+
+
+def test_edit_changes_or_resets_the_preset(sparse_client):
+    task = _create(sparse_client)
+    edit = lambda **kw: sparse_client.patch(f"/api/tasks/{task['id']}", json=kw).json()  # noqa: E731
+    assert _checkout(edit(sparse_preset="web")) == ("web", ["apps/web"])
+    assert _checkout(edit(sparse_preset=None)) == (None, [])
+    assert _checkout(edit(project="proj", title="same project")) == (None, [])
+    assert _checkout(edit(project="other")) == (None, [])
+    assert _checkout(edit(project="proj")) == ("pay", ["services/pay", "libs/common"])
+    assert _checkout(edit(use_worktree=False)) == (None, [])
+    assert _checkout(edit(use_worktree=True)) == ("pay", ["services/pay", "libs/common"])
+
+
+def test_follow_up_inherits_the_parents_checkout(sparse_client):
+    parent = _create(sparse_client, sparse_preset="web")
+    child = _create(sparse_client, parent_task_id=parent["id"])
+    assert _checkout(child) == ("web", ["apps/web"])
+    assert _checkout(_create(sparse_client, parent_task_id=parent["id"], sparse_preset=None)) == (None, [])
+    # In another project the parent's directories mean nothing.
+    assert _checkout(_create(sparse_client, parent_task_id=parent["id"], project="other")) == (None, [])

@@ -58,6 +58,15 @@ def register(sub) -> argparse.ArgumentParser:
         "--depends-on", action="append", type=int, default=[], metavar="ID",
         help="A task that must be done before this one starts (repeatable)",
     )
+    checkout = create.add_mutually_exclusive_group()
+    checkout.add_argument(
+        "--sparse", metavar="PRESET",
+        help="Limit the worktree to one of the project's sparse checkout presets",
+    )
+    checkout.add_argument(
+        "--no-sparse", action="store_true",
+        help="Full checkout, even if the project (or the parent task) has a sparse preset",
+    )
     create.add_argument("body", nargs="?", default="", help="Task body (Markdown; - for stdin)")
     return task
 
@@ -117,6 +126,12 @@ def format_task(task: dict) -> str:
         f"- Project: {task['project']} · harness: {task['harness']}"
         + (f" · branch: `{task['branch']}`" if task.get("branch") else "")
         + (" · worktree" if task["use_worktree"] else ""),
+    ]
+    if task.get("sparse_preset"):
+        lines.append(
+            f"- Sparse: {task['sparse_preset']} ({', '.join(task.get('sparse_paths') or [])})"
+        )
+    lines += [
         f"- Link: {link('tasks/' + str(task['id']))}",
     ]
     if task.get("pr_url"):
@@ -222,9 +237,16 @@ def handle(args) -> None:
             "draft": args.draft,
             "depends_on": args.depends_on,
         }
+        # Left out, the server picks the parent's checkout or the project's default.
+        if args.sparse:
+            payload["sparse_preset"] = args.sparse
+        elif args.no_sparse:
+            payload["sparse_preset"] = None
         t = api_request("POST", "/api/tasks", payload, what="Create")
         kind = "draft" if args.draft else "task"
         print(f"Created {kind} #{t['id']}: {t['title']}")
+        if t.get("sparse_preset"):
+            print(f"Sparse checkout: {t['sparse_preset']} ({', '.join(t['sparse_paths'])})")
         if t.get("blocked_by"):
             waiting = ", ".join(f"#{i}" for i in t["blocked_by"])
             print(f"It starts once {waiting} {'is' if len(t['blocked_by']) == 1 else 'are'} done")

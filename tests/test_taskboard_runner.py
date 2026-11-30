@@ -28,6 +28,9 @@ class FakeHarness:
 class FakeProjects:
     paths = {"proj": "/repo"}
 
+    def presets(self, name):
+        return []
+
     def get_path(self, name):
         return self.paths.get(name)
 

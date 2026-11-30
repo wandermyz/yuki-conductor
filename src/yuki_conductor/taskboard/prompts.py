@@ -11,6 +11,7 @@ from datetime import datetime
 
 from yuki_conductor.messaging.web_platform import resolve_file
 from yuki_conductor.task_store import Task, TaskComment
+from yuki_conductor.taskboard.sparse import ALWAYS_SPARSE
 
 # A file pasted in the web UI is referenced inline as `![name](/api/files/<id>)`
 # so the preview can show it; the agent needs the path on disk instead.
@@ -44,10 +45,24 @@ def render_comment(comment: TaskComment) -> str:
     return "\n".join(lines)
 
 
+def sparse_note(paths: list[str]) -> str:
+    """Without this an agent that can't find a file would conclude it doesn't exist."""
+    listed = ", ".join(f"`{p}`" for p in paths)
+    always = ", ".join(f"`{p}/`" for p in ALWAYS_SPARSE)
+    return (
+        f"This worktree is a **sparse checkout** (cone mode) containing only: {listed} "
+        f"(plus files at the repo root and {always}). Other directories exist in the repo "
+        "but aren't on disk. If you need one, run `git sparse-checkout add <dir>` and "
+        "say so in your reply."
+    )
+
+
 def _task_header(task: Task, cwd: str) -> str:
     where = f"Project: {task.project}, working directory: {cwd}"
     if task.branch:
         where += f" (a git worktree on branch `{task.branch}`)"
+    if task.sparse_paths:
+        where += "\n\n" + sparse_note(task.sparse_paths)
     if task.depends_on:
         ids = ", ".join(f"#{i}" for i in task.depends_on)
         where += (

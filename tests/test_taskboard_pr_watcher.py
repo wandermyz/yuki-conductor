@@ -18,6 +18,9 @@ EARLIER = "2000-01-01T00:00:00Z"
 
 
 class FakeProjects:
+    def presets(self, name):
+        return []
+
     def get_path(self, name):
         return "/repo"
 
