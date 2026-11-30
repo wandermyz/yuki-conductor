@@ -1,5 +1,12 @@
 import { useEffect, useRef, useState } from "react";
-import { addProject, browseDirectory, listProjects, removeProject, reorderProjects } from "./chat/api";
+import {
+  addProject,
+  browseDirectory,
+  listProjects,
+  removeProject,
+  reorderProjects,
+  setProjectInstructions,
+} from "./chat/api";
 import type { BrowseResult, Project } from "./chat/api";
 
 function FolderPicker({
@@ -89,6 +96,86 @@ function FolderPicker({
   );
 }
 
+/** One project's settings. For now: the instructions its agent runs get. */
+function ProjectConfig({
+  project,
+  onBack,
+  onSaved,
+}: {
+  project: Project;
+  onBack: () => void;
+  onSaved: (instructions: string) => void;
+}) {
+  const [instructions, setInstructions] = useState(project.instructions);
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [saved, setSaved] = useState(false);
+  const dirty = instructions !== project.instructions;
+
+  const save = async () => {
+    setSaving(true);
+    setError(null);
+    try {
+      await setProjectInstructions(project.name, instructions);
+      onSaved(instructions);
+      setSaved(true);
+    } catch (e) {
+      setError(e instanceof Error ? e.message : String(e));
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  return (
+    <div className="projects-view project-config">
+      <div className="projects-header">
+        <button className="project-cancel-btn" onClick={onBack}>
+          &larr; Projects
+        </button>
+      </div>
+      <h2 className="project-config-name">{project.name}</h2>
+      <div className="project-item-path project-config-path">{project.path}</div>
+
+      <label className="project-config-label" htmlFor="project-instructions">
+        Project instructions
+      </label>
+      <p className="project-config-hint">
+        Appended after the system prompt of every agent session that runs in this project
+        (chats, tasks and automations, including task worktrees inside it). Leave empty for none.
+      </p>
+      <textarea
+        id="project-instructions"
+        className="project-form-input project-config-textarea"
+        value={instructions}
+        onChange={(e) => {
+          setInstructions(e.target.value);
+          setSaved(false);
+        }}
+        onKeyDown={(e) => {
+          if (e.key === "Enter" && (e.metaKey || e.ctrlKey) && dirty) save();
+        }}
+        placeholder="e.g. Run the test suite before committing. Prefer small PRs."
+        rows={14}
+        disabled={saving}
+      />
+      <div className="project-form-actions">
+        <button className="new-chat-btn" onClick={save} disabled={saving || !dirty}>
+          {saving ? "Saving…" : "Save"}
+        </button>
+        <button
+          className="project-cancel-btn"
+          onClick={() => setInstructions(project.instructions)}
+          disabled={saving || !dirty}
+        >
+          Revert
+        </button>
+        {saved && !dirty && <span className="project-config-status">Saved</span>}
+        {error && <span className="project-config-error">{error}</span>}
+      </div>
+    </div>
+  );
+}
+
 export default function ProjectsView() {
   const [projects, setProjects] = useState<Project[]>([]);
   const [showForm, setShowForm] = useState(false);
@@ -99,6 +186,7 @@ export default function ProjectsView() {
   const nameRef = useRef<HTMLInputElement>(null);
   const dragIdx = useRef<number | null>(null);
   const [dragOverIdx, setDragOverIdx] = useState<number | null>(null);
+  const [configuring, setConfiguring] = useState<string | null>(null);
 
   useEffect(() => {
     listProjects().then(setProjects).catch(console.error);
@@ -116,7 +204,11 @@ export default function ProjectsView() {
     try {
       await addProject(trimName, trimPath);
       setProjects((prev) => [
-        { name: trimName, path: trimPath },
+        {
+          name: trimName,
+          path: trimPath,
+          instructions: prev.find((p) => p.name === trimName)?.instructions ?? "",
+        },
         ...prev.filter((p) => p.name !== trimName),
       ]);
       setName("");
@@ -197,6 +289,22 @@ export default function ProjectsView() {
       listProjects().then(setProjects).catch(console.error);
     }
   };
+
+  const configured = projects.find((p) => p.name === configuring);
+  if (configured) {
+    return (
+      <ProjectConfig
+        key={configured.name}
+        project={configured}
+        onBack={() => setConfiguring(null)}
+        onSaved={(instructions) =>
+          setProjects((prev) =>
+            prev.map((p) => (p.name === configured.name ? { ...p, instructions } : p)),
+          )
+        }
+      />
+    );
+  }
 
   return (
     <div className="projects-view">
@@ -301,10 +409,25 @@ export default function ProjectsView() {
           >
             <span className="project-drag-handle" title="Drag to reorder">&#x2630;</span>
             <div className="project-item-info">
-              <span className="project-item-name">{p.name}</span>
+              <span className="project-item-name">
+                {p.name}
+                {p.instructions.trim() && (
+                  <span className="project-item-badge" title="Has project instructions">
+                    instructions
+                  </span>
+                )}
+              </span>
               <span className="project-item-path">{p.path}</span>
             </div>
             <div className="project-item-actions">
+              <button
+                className="project-move-btn project-config-btn"
+                onClick={() => setConfiguring(p.name)}
+                title="Configure project"
+                aria-label="Configure project"
+              >
+                &#x2699;
+              </button>
               <button
                 className="project-move-btn"
                 onClick={() => moveProject(idx, -1)}

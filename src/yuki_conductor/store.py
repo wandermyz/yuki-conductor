@@ -1,5 +1,6 @@
 """Thread-safe SQLite stores for sessions and model preferences."""
 
+import os
 import sqlite3
 import threading
 import time
@@ -515,8 +516,24 @@ class HarnessStore(_SqliteKVStore):
         super().__init__("channel_harnesses", db_path)
 
 
+def _norm_path(path: str) -> str:
+    return os.path.normcase(os.path.realpath(path))
+
+
+def _contains(parent: str, child: str) -> bool:
+    try:
+        return os.path.commonpath([parent, child]) == parent
+    except ValueError:  # different drives
+        return False
+
+
 class ProjectStore:
-    """Stores project name -> local directory path mappings."""
+    """Stores projects: name -> local directory path, plus their instructions.
+
+    A project's ``instructions`` are appended after the system prompt of every
+    agent run whose working directory is inside the project (see
+    ``skills._project_section``).
+    """
 
     def __init__(self, db_path: Path | None = None):
         self._db_path = db_path or DB_FILE
@@ -534,7 +551,8 @@ class ProjectStore:
                 con.execute(
                     "CREATE TABLE IF NOT EXISTS projects "
                     "(name TEXT PRIMARY KEY, path TEXT NOT NULL, "
-                    "sort_order INTEGER NOT NULL DEFAULT 0)"
+                    "sort_order INTEGER NOT NULL DEFAULT 0, "
+                    "instructions TEXT NOT NULL DEFAULT '')"
                 )
                 # Migrate: add sort_order if missing
                 cols = [
@@ -546,6 +564,11 @@ class ProjectStore:
                         "ALTER TABLE projects ADD COLUMN "
                         "sort_order INTEGER NOT NULL DEFAULT 0"
                     )
+                if "instructions" not in cols:
+                    con.execute(
+                        "ALTER TABLE projects ADD COLUMN "
+                        "instructions TEXT NOT NULL DEFAULT ''"
+                    )
                 con.commit()
             finally:
                 con.close()
@@ -555,10 +578,10 @@ class ProjectStore:
             con = self._connect()
             try:
                 rows = con.execute(
-                    "SELECT name, path, sort_order FROM projects "
+                    "SELECT name, path, instructions FROM projects "
                     "ORDER BY sort_order, name"
                 ).fetchall()
-                return [{"name": r[0], "path": r[1]} for r in rows]
+                return [{"name": r[0], "path": r[1], "instructions": r[2]} for r in rows]
             finally:
                 con.close()
 
@@ -571,9 +594,12 @@ class ProjectStore:
                     "SELECT COALESCE(MIN(sort_order), 1) - 1 FROM projects"
                 ).fetchone()
                 next_order = row[0] if row else 0
+                # Re-adding a name moves it to the top with the new path, and
+                # keeps its instructions.
                 con.execute(
-                    "INSERT OR REPLACE INTO projects (name, path, sort_order) "
-                    "VALUES (?, ?, ?)",
+                    "INSERT INTO projects (name, path, sort_order) VALUES (?, ?, ?) "
+                    "ON CONFLICT(name) DO UPDATE SET "
+                    "path = excluded.path, sort_order = excluded.sort_order",
                     (name, path, next_order),
                 )
                 con.commit()
@@ -603,6 +629,35 @@ class ProjectStore:
                 return cur.rowcount > 0
             finally:
                 con.close()
+
+    def set_instructions(self, name: str, instructions: str) -> bool:
+        with self._lock:
+            con = self._connect()
+            try:
+                cur = con.execute(
+                    "UPDATE projects SET instructions = ? WHERE name = ?",
+                    (instructions, name),
+                )
+                con.commit()
+                return cur.rowcount > 0
+            finally:
+                con.close()
+
+    def for_cwd(self, cwd: str) -> dict | None:
+        """The project a run in `cwd` belongs to: the innermost one containing it.
+
+        Containment rather than equality, so a task's worktree under
+        ``<repo>/.claude/worktrees/`` still belongs to the repo's project.
+        """
+        target = _norm_path(cwd)
+        best: dict | None = None
+        for project in self.list_all():
+            path = _norm_path(project["path"])
+            if _contains(path, target) and (
+                best is None or len(path) > len(_norm_path(best["path"]))
+            ):
+                best = project
+        return best
 
     def get_path(self, name: str) -> str | None:
         with self._lock:

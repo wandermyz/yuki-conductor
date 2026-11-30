@@ -172,9 +172,12 @@ def isolated_db_backup(monkeypatch, tmp_path):
     `runtime.start()` imports `db_backup.start` at call time, so the no-op
     reaches it. Tests of the loop call `db_backup.loop` directly.
     """
-    from yuki_conductor import config, db_backup
+    from yuki_conductor import config, db_backup, store
 
     monkeypatch.setattr(config, "DB_FILE", tmp_path / "live.db")
+    # Stores built during a test (e.g. the ProjectStore the prompt builders
+    # read project instructions from) must not open the real DB either.
+    monkeypatch.setattr(store, "DB_FILE", tmp_path / "live.db")
     monkeypatch.setattr(config, "DB_BACKUP_DIR", tmp_path / "backups")
     monkeypatch.setattr(db_backup, "start", lambda: None)
     monkeypatch.setattr(db_backup, "_last_error", None)

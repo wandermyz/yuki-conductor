@@ -313,7 +313,9 @@ class PiHarness(ConfiguredModels):
         selection = self.resolve_model(req.model)
         # pi lists skills natively, so it gets only the harness-neutral part.
         prompt_file = write_temp_prompt(
-            core_prompt(conversation_key=req.conversation_key, task_id=req.task_id)
+            core_prompt(
+                conversation_key=req.conversation_key, task_id=req.task_id, cwd=req.cwd
+            )
         )
         argv = [
             # A connection's `bin` (e.g. a sandbox wrapper) takes pi's arguments.

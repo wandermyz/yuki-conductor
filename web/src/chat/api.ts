@@ -310,6 +310,8 @@ export async function fetchAllUsage(): Promise<Record<string, ConversationUsage>
 export interface Project {
   name: string;
   path: string;
+  /** Appended after the system prompt of every run inside the project. */
+  instructions: string;
 }
 
 export async function listProjects(): Promise<Project[]> {
@@ -332,6 +334,15 @@ export async function addProject(name: string, path: string): Promise<void> {
     body: JSON.stringify({ name, path }),
   });
   if (!r.ok) throw new Error("Failed to add project");
+}
+
+export async function setProjectInstructions(name: string, instructions: string): Promise<void> {
+  const r = await fetch(`/api/projects/${encodeURIComponent(name)}`, {
+    method: "PATCH",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ instructions }),
+  });
+  if (!r.ok) throw new Error("Failed to save project instructions");
 }
 
 export async function removeProject(name: string): Promise<void> {

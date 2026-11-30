@@ -327,6 +327,15 @@ Registration of private user-scope skills belongs in `workspace/skills.yaml`
 instead. **Never name private capabilities in the repo-side prompt.** Absent or
 empty file is a no-op.
 
+After that come the run's **project instructions**, set per project in the
+Projects view's configuration (⚙ on a project row → `PATCH
+/api/projects/{name}` with `instructions`, stored in `projects.instructions`).
+`skills._finish` appends them under `## Project instructions: <name>` for all
+three harnesses. The project is found from the run's cwd, not passed in:
+`ProjectStore.for_cwd` picks the innermost registered project containing it,
+so chats, tasks (whose worktrees sit under `<repo>/.claude/worktrees/`), cron
+and heartbeat runs all get them. Empty instructions add nothing.
+
 The spawned run also gets `YUKI_CONDUCTOR_PROJECT` in its env so injected skills
 can locate and invoke the yuki-conductor CLI.
 

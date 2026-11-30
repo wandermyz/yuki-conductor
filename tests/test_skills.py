@@ -573,3 +573,44 @@ def test_taskboard_section_only_for_tasks():
         assert "task #3" in prompt
         assert "yuki-conductor task ask" in prompt
         assert skills.GITHUB_AGENT_MARKER in prompt
+
+
+def test_project_instructions_follow_the_system_prompt(tmp_path):
+    from yuki_conductor.store import ProjectStore
+
+    repo = tmp_path / "repo"
+    worktree = repo / ".claude" / "worktrees" / "task-1"
+    worktree.mkdir(parents=True)
+    extra = tmp_path / "system-prompt.md"
+    extra.write_text("Workspace guidance.\n", encoding="utf-8")
+    projects = ProjectStore()
+    projects.add("demo", str(repo))
+    projects.set_instructions("demo", "  Always run the linter.\n")
+
+    patches = _with(_isolated(tmp_path, SYSTEM_PROMPT_FILE=extra))
+    try:
+        prompts = [
+            skills.system_prompt([], cwd=worktree),
+            skills.core_prompt(cwd=worktree),
+            skills.codex_prompt([], cwd=worktree),
+        ]
+        outside = skills.system_prompt([], cwd=tmp_path)
+    finally:
+        _stop(patches)
+
+    for prompt in prompts:
+        assert prompt.endswith(
+            "Workspace guidance.\n\n## Project instructions: demo\n\nAlways run the linter."
+        )
+    assert "Project instructions" not in outside
+
+
+def test_empty_project_instructions_add_nothing(tmp_path):
+    from yuki_conductor.store import ProjectStore
+
+    ProjectStore().add("demo", str(tmp_path))
+    patches = _with(_isolated(tmp_path))
+    try:
+        assert "Project instructions" not in skills.system_prompt([], cwd=tmp_path)
+    finally:
+        _stop(patches)
