@@ -546,6 +546,14 @@ a.pr-marker:hover {
   overflow-wrap: anywhere;
 }
 
+.task-sparse-chip {
+  padding: 1px 8px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  font-size: 12px;
+  cursor: default;
+}
+
 .task-links {
   margin-top: 8px;
   font-size: 13px;
@@ -951,6 +959,34 @@ a.pr-marker:hover {
   display: block;
   color: var(--text);
   font-size: 12px;
+}
+
+/* Under the worktree checkbox, aligned with its label text. */
+.task-form-sparse {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  margin: -4px 0 0 26px;
+  font-size: 14px;
+}
+
+.task-form-sparse label {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.task-form-sparse select {
+  min-height: 32px;
+  font-size: 13px;
+  min-width: 0;
+  max-width: 100%;
+}
+
+.task-form-sparse small {
+  color: var(--text);
+  font-size: 12px;
+  overflow-wrap: anywhere;
 }
 
 .task-form-actions {

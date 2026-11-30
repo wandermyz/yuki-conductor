@@ -430,6 +430,18 @@ PRD and implementation plan are `docs/plans/2026-10-18-taskboard*.md`.
   at. It stays editable and takes comments; Queue (`POST
   /api/tasks/{id}/queue`, `actions.queue`, `task queue <id>`) is its only
   way on, to the end of To Do.
+- **Sparse presets**: a project's named sets of directories
+  (`sparse_presets` table, `ProjectStore.presets/set_presets`, edited on the
+  project's ⚙ page, `PUT /api/projects/{name}/presets`; autocomplete from
+  `GET /api/projects/{name}/dirs`, which lists `origin/<default>`). A worktree
+  task stores a snapshot, `sparse_preset` + `sparse_paths`, picked in the form
+  ("Checkout") or with `task create --sparse/--no-sparse`; left out, it's the
+  parent's (follow-ups) or the project's ★ default. `worktree._create` adds
+  every worktree `--no-checkout`, then `sparse-checkout set --cone` with the
+  paths plus `sparse.ALWAYS_SPARSE` (`.claude`, `.agents`, `.github`), or
+  `disable` if it inherited a sparse main checkout, then `checkout`. The
+  prompt tells the agent (`prompts.sparse_note`). Plan:
+  `docs/plans/2026-11-18-sparse-checkout-presets.md`.
 - **Dependencies**: `tasks.depends_on` (a JSON list of ids; the form's
   "Waits for", `task create --depends-on ID`) holds a task's *first* pickup
   until each of them is Done; once it has run, a reopened dependency no

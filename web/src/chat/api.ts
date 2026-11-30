@@ -312,6 +312,42 @@ export interface Project {
   path: string;
   /** Appended after the system prompt of every run inside the project. */
   instructions: string;
+  /** Sparse checkout presets a worktree task can be limited to. */
+  presets: SparsePreset[];
+}
+
+/** A named set of directories (cone mode) a task worktree can be limited to. */
+export interface SparsePreset {
+  name: string;
+  paths: string[];
+  /** Preselected for new tasks in the project; at most one is. */
+  is_default: boolean;
+}
+
+/** Replace the project's whole preset list; returns it as the server saved it. */
+export async function setProjectPresets(name: string, presets: SparsePreset[]): Promise<SparsePreset[]> {
+  const r = await fetch(`/api/projects/${encodeURIComponent(name)}/presets`, {
+    method: "PUT",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ presets }),
+  });
+  if (!r.ok) {
+    const detail = await r.json().catch(() => null);
+    throw new Error(detail?.detail ?? "Failed to save presets");
+  }
+  return (await r.json()).presets;
+}
+
+/** The directories directly under `prefix` on the project's `origin/<default>`. */
+export async function listProjectDirs(
+  name: string,
+  prefix: string,
+): Promise<{ branch: string; dirs: string[] }> {
+  const r = await fetch(
+    `/api/projects/${encodeURIComponent(name)}/dirs?prefix=${encodeURIComponent(prefix)}`,
+  );
+  if (!r.ok) throw new Error("Failed to list directories");
+  return r.json();
 }
 
 export async function listProjects(): Promise<Project[]> {

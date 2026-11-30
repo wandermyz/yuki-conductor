@@ -37,6 +37,10 @@ export interface Task {
   model: string | null;
   harness_enabled: boolean;
   use_worktree: boolean;
+  /** The sparse preset the worktree is limited to; null: full checkout. */
+  sparse_preset: string | null;
+  /** Its directories, as they were when the task was saved. */
+  sparse_paths: string[];
   wait_for_mcp: boolean;
   skip_permissions: boolean;
   status: TaskStatus;
@@ -99,6 +103,9 @@ export interface TaskInput {
   harness: string;
   model: string | null;
   use_worktree: boolean;
+  /** A preset name, null for a full checkout, or left out (undefined) for
+   * the project's default, which the server resolves. */
+  sparse_preset?: string | null;
   wait_for_mcp: boolean;
   skip_permissions: boolean;
   depends_on: number[];
