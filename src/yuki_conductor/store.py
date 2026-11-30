@@ -1,5 +1,6 @@
 """Thread-safe SQLite stores for sessions and model preferences."""
 
+import json
 import os
 import sqlite3
 import threading
@@ -528,11 +529,14 @@ def _contains(parent: str, child: str) -> bool:
 
 
 class ProjectStore:
-    """Stores projects: name -> local directory path, plus their instructions.
+    """Stores projects: name -> local directory path, plus their instructions
+    and sparse checkout presets.
 
     A project's ``instructions`` are appended after the system prompt of every
     agent run whose working directory is inside the project (see
-    ``skills._project_section``).
+    ``skills._project_section``). Its ``presets`` are named sets of directories
+    a worktree task may be limited to (``taskboard.worktree``): each is
+    ``{"name", "paths", "is_default"}``, at most one the default.
     """
 
     def __init__(self, db_path: Path | None = None):
@@ -569,6 +573,15 @@ class ProjectStore:
                         "ALTER TABLE projects ADD COLUMN "
                         "instructions TEXT NOT NULL DEFAULT ''"
                     )
+                con.execute(
+                    "CREATE TABLE IF NOT EXISTS sparse_presets ("
+                    "project TEXT NOT NULL, "
+                    "name TEXT NOT NULL, "
+                    "paths TEXT NOT NULL, "
+                    "is_default INTEGER NOT NULL DEFAULT 0, "
+                    "sort_order INTEGER NOT NULL DEFAULT 0, "
+                    "PRIMARY KEY (project, name))"
+                )
                 con.commit()
             finally:
                 con.close()
@@ -581,7 +594,44 @@ class ProjectStore:
                     "SELECT name, path, instructions FROM projects "
                     "ORDER BY sort_order, name"
                 ).fetchall()
-                return [{"name": r[0], "path": r[1], "instructions": r[2]} for r in rows]
+                presets = _presets_by_project(con)
+            finally:
+                con.close()
+        return [
+            {"name": r[0], "path": r[1], "instructions": r[2], "presets": presets.get(r[0], [])}
+            for r in rows
+        ]
+
+    def presets(self, name: str) -> list[dict]:
+        """The project's sparse presets, in order."""
+        with self._lock:
+            con = self._connect()
+            try:
+                return _presets_by_project(con, name).get(name, [])
+            finally:
+                con.close()
+
+    def set_presets(self, name: str, presets: list[dict]) -> bool:
+        """Replace the project's whole preset list. Returns False for an
+        unknown project. The caller validates; this keeps at most one default
+        (the first one marked)."""
+        with self._lock:
+            con = self._connect()
+            try:
+                if not con.execute("SELECT 1 FROM projects WHERE name = ?", (name,)).fetchone():
+                    return False
+                con.execute("DELETE FROM sparse_presets WHERE project = ?", (name,))
+                seen_default = False
+                for i, p in enumerate(presets):
+                    is_default = bool(p.get("is_default")) and not seen_default
+                    seen_default = seen_default or is_default
+                    con.execute(
+                        "INSERT INTO sparse_presets (project, name, paths, is_default, sort_order) "
+                        "VALUES (?, ?, ?, ?, ?)",
+                        (name, p["name"], json.dumps(p["paths"]), int(is_default), i),
+                    )
+                con.commit()
+                return True
             finally:
                 con.close()
 
@@ -625,6 +675,7 @@ class ProjectStore:
             con = self._connect()
             try:
                 cur = con.execute("DELETE FROM projects WHERE name = ?", (name,))
+                con.execute("DELETE FROM sparse_presets WHERE project = ?", (name,))
                 con.commit()
                 return cur.rowcount > 0
             finally:
@@ -669,6 +720,20 @@ class ProjectStore:
                 return row[0] if row else None
             finally:
                 con.close()
+
+
+def _presets_by_project(con: sqlite3.Connection, project: str | None = None) -> dict[str, list[dict]]:
+    sql = "SELECT project, name, paths, is_default FROM sparse_presets"
+    params: tuple = ()
+    if project is not None:
+        sql += " WHERE project = ?"
+        params = (project,)
+    out: dict[str, list[dict]] = {}
+    for proj, name, paths, is_default in con.execute(sql + " ORDER BY sort_order, name", params):
+        out.setdefault(proj, []).append(
+            {"name": name, "paths": json.loads(paths), "is_default": bool(is_default)}
+        )
+    return out
 
 
 # `/<prefix>-model default` clears the pin for the channel's current harness.

@@ -22,7 +22,7 @@ from yuki_conductor.task_store import (
     Task,
     TaskComment,
 )
-from yuki_conductor.taskboard import live, notify, runner
+from yuki_conductor.taskboard import live, notify, runner, sparse
 from yuki_conductor.taskboard.transitions import InvalidTransition, transition
 
 PR_URL_RE = re.compile(r"^https://github\.com/[\w.-]+/[\w.-]+/pull/\d+/?$")
@@ -107,6 +107,28 @@ def _check_dependencies(task_id: int | None, ids: list[int]) -> list[int]:
     return ids
 
 
+# `create`'s `sparse_preset` when the caller didn't pick one: a follow-up
+# takes its parent's checkout, anything else the project's default preset.
+PROJECT_DEFAULT = object()
+
+
+def _sparse(project: str, name: str | None | object, use_worktree: bool) -> dict:
+    """The `sparse_preset` / `sparse_paths` snapshot for a preset name, or
+    PROJECT_DEFAULT. Only a worktree task can be sparse; None is a full checkout."""
+    presets = ProjectStore().presets(project)
+    if name is PROJECT_DEFAULT:
+        preset = sparse.default(presets)
+    elif name is None:
+        preset = None
+    else:
+        preset = sparse.find(presets, name)
+        if preset is None:
+            raise BoardError(400, f"Project {project!r} has no sparse preset {name!r}")
+    if not use_worktree or preset is None:
+        return {"sparse_preset": None, "sparse_paths": []}
+    return {"sparse_preset": preset["name"], "sparse_paths": preset["paths"]}
+
+
 def create(
     *,
     title: str,
@@ -121,17 +143,29 @@ def create(
     parent_task_id: int | None = None,
     draft: bool = False,
     depends_on: list[int] | None = None,
+    sparse_preset: str | None | object = PROJECT_DEFAULT,
 ) -> Task:
     """`draft`: save it without queueing it; `queue` sends it to To Do later.
-    `depends_on`: tasks that must be Done before this one is picked up."""
+    `depends_on`: tasks that must be Done before this one is picked up.
+    `sparse_preset`: a preset name of the project, None for a full checkout."""
     harness = harness or default_harness()
     title = _check_title(title, body)
     _check_project(project)
     _check_harness(harness)
     _check_model(harness, model)
-    if parent_task_id is not None:
-        get(parent_task_id)
+    parent = get(parent_task_id) if parent_task_id is not None else None
     depends_on = _check_dependencies(None, depends_on or [])
+    if (
+        sparse_preset is PROJECT_DEFAULT
+        and parent is not None
+        and parent.project == project
+        and parent.use_worktree
+    ):
+        checkout = {"sparse_preset": parent.sparse_preset, "sparse_paths": parent.sparse_paths}
+        if not use_worktree:
+            checkout = {"sparse_preset": None, "sparse_paths": []}
+    else:
+        checkout = _sparse(project, sparse_preset, use_worktree)
     task = taskboard.store.create(
         title=title,
         project=project,
@@ -145,6 +179,7 @@ def create(
         parent_task_id=parent_task_id,
         draft=draft,
         depends_on=depends_on,
+        **checkout,
     )
     _changed(task.id)
     return task
@@ -177,6 +212,17 @@ def edit(task_id: int, **fields) -> Task:
         _check_model(fields.get("harness", task.harness), fields["model"])
     if "depends_on" in fields:
         fields["depends_on"] = _check_dependencies(task_id, fields["depends_on"])
+    # The preset can change until the worktree exists, which is as long as
+    # the task is editable at all. Moving it to another project (or turning
+    # the worktree on) without naming one picks that project's default.
+    project = fields.get("project", task.project)
+    use_worktree = fields.get("use_worktree", task.use_worktree)
+    if "sparse_preset" in fields:
+        fields.update(_sparse(project, fields.pop("sparse_preset"), use_worktree))
+    elif project != task.project or (use_worktree and not task.use_worktree):
+        fields.update(_sparse(project, PROJECT_DEFAULT, use_worktree))
+    elif not use_worktree and task.sparse_preset:
+        fields.update(sparse_preset=None, sparse_paths=[])
     if fields and not taskboard.store.edit_if_untouched(task_id, **fields):
         raise BoardError(409, "The task was picked up before the edit could be saved")
     _changed(task_id)

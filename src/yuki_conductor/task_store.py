@@ -54,6 +54,7 @@ _TASK_COLUMNS = (
     "pr_state", "pr_checked_at", "asked_input", "done_requested", "parent_task_id",
     "cleanup_error", "created_at", "updated_at", "started_at", "done_at", "archived_at",
     "wait_for_mcp", "skip_permissions", "heartbeat_return_status", "depends_on",
+    "sparse_preset", "sparse_paths",
 )
 _COMMENT_COLUMNS = (
     "id", "task_id", "author", "body", "quote_comment_id", "attachments",
@@ -66,7 +67,7 @@ _UPDATABLE = frozenset({
     "title", "body", "attachments", "project", "harness", "model", "use_worktree",
     "session_id", "worktree_path", "branch", "pr_url", "pr_state", "pr_checked_at",
     "asked_input", "done_requested", "cleanup_error",
-    "wait_for_mcp", "skip_permissions", "depends_on",
+    "wait_for_mcp", "skip_permissions", "depends_on", "sparse_preset", "sparse_paths",
 })
 
 
@@ -104,6 +105,11 @@ class Task:
     heartbeat_return_status: str | None = None
     # Tasks that must be Done before this one is first picked up.
     depends_on: list[int] = field(default_factory=list)
+    # The sparse checkout the worktree is limited to: the preset's name, for
+    # display, and a snapshot of its paths taken when the task was saved, so
+    # later edits to the preset never change it. None / []: full checkout.
+    sparse_preset: str | None = None
+    sparse_paths: list[str] = field(default_factory=list)
 
     @property
     def editable(self) -> bool:
@@ -139,6 +145,7 @@ def _task(row: tuple) -> Task:
     d = dict(zip(_TASK_COLUMNS, row, strict=True))
     d["attachments"] = json.loads(d["attachments"])
     d["depends_on"] = json.loads(d["depends_on"])
+    d["sparse_paths"] = json.loads(d["sparse_paths"])
     d["use_worktree"] = bool(d["use_worktree"])
     d["asked_input"] = bool(d["asked_input"])
     d["done_requested"] = bool(d["done_requested"])
@@ -204,9 +211,16 @@ class TaskStore:
                     "wait_for_mcp INTEGER NOT NULL DEFAULT 0, "
                     "skip_permissions INTEGER NOT NULL DEFAULT 0, "
                     "heartbeat_return_status TEXT, "
-                    "depends_on TEXT NOT NULL DEFAULT '[]')"
+                    "depends_on TEXT NOT NULL DEFAULT '[]', "
+                    "sparse_preset TEXT, "
+                    "sparse_paths TEXT NOT NULL DEFAULT '[]')"
                 )
                 columns = {row[1] for row in con.execute("PRAGMA table_info(tasks)")}
+                if "sparse_preset" not in columns:
+                    con.execute("ALTER TABLE tasks ADD COLUMN sparse_preset TEXT")
+                    con.execute(
+                        "ALTER TABLE tasks ADD COLUMN sparse_paths TEXT NOT NULL DEFAULT '[]'"
+                    )
                 if "depends_on" not in columns:
                     con.execute("ALTER TABLE tasks ADD COLUMN depends_on TEXT NOT NULL DEFAULT '[]'")
                 if "heartbeat_return_status" not in columns:
@@ -272,6 +286,8 @@ class TaskStore:
         skip_permissions: bool = False,
         draft: bool = False,
         depends_on: list[int] | None = None,
+        sparse_preset: str | None = None,
+        sparse_paths: list[str] | None = None,
     ) -> Task:
         """Add a task at the end of the To Do queue, or as a draft, which
         nothing picks up until it's queued."""
@@ -282,13 +298,15 @@ class TaskStore:
                 cur = con.execute(
                     "INSERT INTO tasks (title, body, attachments, project, harness, model, "
                     "use_worktree, status, sort_order, parent_task_id, created_at, "
-                    "updated_at, wait_for_mcp, skip_permissions, depends_on) "
+                    "updated_at, wait_for_mcp, skip_permissions, depends_on, sparse_preset, "
+                    "sparse_paths) "
                     "VALUES (?, ?, ?, ?, ?, ?, ?, ?, "
-                    "(SELECT COALESCE(MAX(sort_order), 0) + 1 FROM tasks), ?, ?, ?, ?, ?, ?)",
+                    "(SELECT COALESCE(MAX(sort_order), 0) + 1 FROM tasks), ?, ?, ?, ?, ?, ?, ?, ?)",
                     (
                         title, body, json.dumps(attachments or []), project, harness, model,
                         int(use_worktree), DRAFT if draft else TODO, parent_task_id, now, now,
                         int(wait_for_mcp), int(skip_permissions), json.dumps(depends_on or []),
+                        sparse_preset, json.dumps(sparse_paths or []),
                     ),
                 )
                 task_id = cur.lastrowid
@@ -400,7 +418,7 @@ class TaskStore:
         unknown = set(fields) - _UPDATABLE
         if unknown:
             raise ValueError(f"Not updatable: {', '.join(sorted(unknown))}")
-        for column in ("attachments", "depends_on"):
+        for column in ("attachments", "depends_on", "sparse_paths"):
             if column in fields:
                 fields[column] = json.dumps(fields[column])
         for flag in ("use_worktree", "asked_input", "done_requested", "wait_for_mcp", "skip_permissions"):
@@ -429,7 +447,7 @@ class TaskStore:
         unknown = set(fields) - _UPDATABLE
         if unknown:
             raise ValueError(f"Not updatable: {', '.join(sorted(unknown))}")
-        for column in ("attachments", "depends_on"):
+        for column in ("attachments", "depends_on", "sparse_paths"):
             if column in fields:
                 fields[column] = json.dumps(fields[column])
         for flag in ("use_worktree", "wait_for_mcp", "skip_permissions"):

@@ -88,3 +88,13 @@ def test_first_turn_names_dependencies():
     task = taskboard.store.update_fields(_task().id, depends_on=[dep.id])
     assert f"This task depends on #{dep.id}" in prompts.first_turn(task, [], "/repo")
     assert "depends on" not in prompts.first_turn(dep, [], "/repo")
+
+
+def test_first_turn_describes_a_sparse_checkout():
+    task = _task(use_worktree=True, sparse_preset="pay", sparse_paths=["services/pay", "libs/common"])
+    text = prompts.first_turn(task, [], "/wt")
+    assert "**sparse checkout**" in text
+    assert "`services/pay`, `libs/common`" in text
+    assert "`.claude/`" in text
+    assert "git sparse-checkout add <dir>" in text
+    assert "sparse" not in prompts.first_turn(_task(), [], "/repo")

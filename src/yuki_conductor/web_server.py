@@ -453,6 +453,43 @@ def create_api() -> FastAPI:
             raise HTTPException(status_code=404, detail="Project not found")
         return {"ok": True}
 
+    class SparsePreset(BaseModel):
+        name: str
+        paths: list[str]
+        is_default: bool = False
+
+    class SparsePresets(BaseModel):
+        presets: list[SparsePreset]
+
+    @api.put("/api/projects/{name}/presets")
+    def set_sparse_presets(name: str, body: SparsePresets):
+        """Replace the project's sparse checkout presets with this list."""
+        from yuki_conductor.taskboard import sparse
+
+        try:
+            presets = sparse.validate([p.model_dump() for p in body.presets])
+        except sparse.PresetError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+        if not project_store.set_presets(name, presets):
+            raise HTTPException(status_code=404, detail="Project not found")
+        return {"ok": True, "presets": presets}
+
+    @api.get("/api/projects/{name}/dirs")
+    def list_project_dirs(name: str, prefix: str = ""):
+        """Directories under `prefix` on the project's `origin/<default>`, for
+        the preset editor's autocomplete and its "not on the default branch" check."""
+        from yuki_conductor.taskboard import sparse
+        from yuki_conductor.taskboard.worktree import default_branch
+
+        path = project_store.get_path(name)
+        if path is None:
+            raise HTTPException(status_code=404, detail="Project not found")
+        try:
+            dirs = sparse.list_dirs(path, prefix)
+        except sparse.PresetError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+        return {"branch": f"origin/{default_branch(path)}", "dirs": dirs}
+
     @api.delete("/api/projects/{name}")
     def remove_project(name: str):
         if not project_store.remove(name):

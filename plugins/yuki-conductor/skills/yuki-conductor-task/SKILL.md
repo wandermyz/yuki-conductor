@@ -125,6 +125,11 @@ yuki-conductor task create --project my-app --title "Add rate limiting" --worktr
   line and cut to 80 characters.
 - `--worktree` gives the task its own branch and checkout. Use it for anything
   that changes code. Leave it off for read-only work like research or reports.
+- `--sparse PRESET` limits that worktree to one of the project's sparse
+  checkout presets (named sets of directories, set up in the Projects tab);
+  `--no-sparse` forces a full checkout. Without either, a follow-up gets its
+  parent's checkout and any other task the project's default preset, if it
+  has one. `task show` prints a task's preset as `Sparse:`.
 - `--harness` picks the agent CLI and `--model` picks a harness-native model id.
   Both inherit the current agent run's selection (conversation, cron, or task).
   Outside an agent run, the machine's defaults apply. Changing `--harness`

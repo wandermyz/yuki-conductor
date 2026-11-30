@@ -366,6 +366,9 @@ def test_user_turn_postpones_the_next_tick(web, monkeypatch):
 
 
 class FakeProjects:
+    def presets(self, name):
+        return []
+
     def get_path(self, name):
         return "/repo"
 

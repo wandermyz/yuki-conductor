@@ -14,6 +14,9 @@ from yuki_conductor.taskboard.transitions import claim, transition
 
 
 class FakeProjects:
+    def presets(self, name):
+        return []
+
     def get_path(self, name):
         return "/repo" if name == "proj" else None
 
@@ -235,3 +238,24 @@ def test_create_with_dependencies_and_show_them(api, capsys):
     assert f"- Blocks: #{created.id} Later (todo)" in capsys.readouterr().out
     main(["task", "list", "--status", "todo"])
     assert f"#{created.id}\tTo Do (waiting on #{a.id}, #{b.id})\tproj\tLater" in capsys.readouterr().out
+
+
+def test_create_sparse_flags(api, monkeypatch):
+    presets = [{"name": "pay", "paths": ["services/pay"], "is_default": True}]
+    monkeypatch.setattr(FakeProjects, "presets", lambda self, name: presets)
+    main(["task", "create", "--project", "proj", "--worktree", "default"])
+    assert "sparse_preset" not in api[-1][2]
+    assert taskboard.store.get(1).sparse_preset == "pay"
+    main(["task", "create", "--project", "proj", "--worktree", "--no-sparse", "full"])
+    assert api[-1][2]["sparse_preset"] is None and taskboard.store.get(2).sparse_paths == []
+    main(["task", "create", "--project", "proj", "--worktree", "--sparse", "pay", "named"])
+    assert api[-1][2]["sparse_preset"] == "pay"
+
+
+def test_show_prints_the_sparse_preset(api, capsys):
+    task = taskboard.store.create(
+        title="Fix it", project="proj", harness="claude-code", use_worktree=True,
+        sparse_preset="pay", sparse_paths=["services/pay", "libs/common"],
+    )
+    main(["task", "show", str(task.id)])
+    assert "- Sparse: pay (services/pay, libs/common)" in capsys.readouterr().out
