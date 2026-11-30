@@ -1,8 +1,11 @@
 # Sparse checkout presets for task worktrees
 
-Status: **proposal**. Open questions are listed at the end. Each one has a
-recommended answer, so the plan can go ahead as written if the defaults are
-fine.
+Status: **implemented**. Every open question was answered with its
+recommendation (see Decisions at the end). One deviation from the UI mock: the
+Projects tab gained a per-project settings page (⚙) after this plan was
+written, so presets are edited there, under the project instructions, rather
+than in a disclosure on each row; the row shows an "N presets" badge, and
+`#projects/<name>` opens the page (the task form's "Manage presets…").
 
 ## Problem
 
@@ -284,7 +287,27 @@ shown for a full checkout.
    Screenshots on desktop and at 390px.
 8. CLAUDE.md: add a "Sparse presets" bullet under Taskboard.
 
-## Open questions
+## Decisions
+
+Answered on the PR: 1. the DB · 2. cone mode only · 3. always include
+`.claude/`, `.agents/`, `.github/`, no opt-out · 4. (a) the agent may widen
+the checkout and says so · 5. no change after the worktree exists · 6. yes, a
+per-project default (★) · 7. "Full checkout" means full: `sparse-checkout
+disable` when the main checkout is sparse · 8. tasks only · 9. partial clone
+is out of scope.
+
+Implementation notes:
+
+- `create` without a `sparse_preset` (the API field left out, the CLI with
+  neither `--sparse` nor `--no-sparse`) means "the default": the parent's
+  snapshot for a follow-up in the same project, else the project's default
+  preset. `null` is a full checkout.
+- Every worktree is now added with `--no-checkout`; `_checkout` then sets the
+  cone, or disables an inherited sparse config, before `checkout`.
+- An edit only sends `sparse_preset` when it changed, so saving an untouched
+  task never re-reads a preset that was edited or deleted since.
+
+## Open questions (as asked)
 
 1. **Where should presets live: the DB (Projects tab) or a file in the repo
    (for example, `.yuki/sparse-presets.yaml` committed to the project)?**

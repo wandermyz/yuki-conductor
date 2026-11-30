@@ -2,12 +2,292 @@ import { useEffect, useRef, useState } from "react";
 import {
   addProject,
   browseDirectory,
+  listProjectDirs,
   listProjects,
   removeProject,
   reorderProjects,
   setProjectInstructions,
+  setProjectPresets,
 } from "./chat/api";
-import type { BrowseResult, Project } from "./chat/api";
+import type { BrowseResult, Project, SparsePreset } from "./chat/api";
+
+/** Checked out in every sparse worktree on top of the preset (`sparse.ALWAYS_SPARSE`). */
+const ALWAYS_SPARSE = [".claude/", ".agents/", ".github/"];
+
+/** Normalize as the server does: forward slashes, no leading/trailing slash. */
+function normalizeDir(raw: string): string {
+  return raw
+    .trim()
+    .replace(/\\/g, "/")
+    .split("/")
+    .filter((p) => p && p !== ".")
+    .join("/");
+}
+
+const parentOf = (path: string) => (path.includes("/") ? path.slice(0, path.lastIndexOf("/")) : "");
+
+/** Edit one preset: its name, its directories (completed against the
+ * default branch) and whether it's the project's default. */
+function PresetEditor({
+  project,
+  preset,
+  taken,
+  onSave,
+  onCancel,
+}: {
+  project: string;
+  preset: SparsePreset | null;
+  /** Names the other presets already use. */
+  taken: string[];
+  onSave: (preset: SparsePreset) => Promise<void>;
+  onCancel: () => void;
+}) {
+  const [name, setName] = useState(preset?.name ?? "");
+  const [paths, setPaths] = useState<string[]>(preset?.paths ?? []);
+  const [isDefault, setIsDefault] = useState(preset?.is_default ?? false);
+  const [typed, setTyped] = useState("");
+  // Directory listings by parent ("" = the root), as fetched.
+  const [listings, setListings] = useState<Record<string, string[]>>({});
+  const [branch, setBranch] = useState("the default branch");
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const requested = useRef(new Set<string>());
+
+  const need = (parent: string) => {
+    if (requested.current.has(parent)) return;
+    requested.current.add(parent);
+    listProjectDirs(project, parent)
+      .then((r) => {
+        setBranch(r.branch);
+        setListings((cur) => ({ ...cur, [parent]: r.dirs }));
+      })
+      .catch(() => requested.current.delete(parent));
+  };
+
+  // The input completes against the level it's typing in.
+  const typedNorm = typed.replace(/\\/g, "/").replace(/^\/+/, "");
+  const typedParent = normalizeDir(parentOf(typedNorm));
+  useEffect(() => need(typedParent), [typedParent]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => paths.forEach((p) => need(parentOf(p))), [paths]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  const suggestions = (listings[typedParent] ?? [])
+    .filter((d) => d.toLowerCase().startsWith(typedNorm.toLowerCase()) && !paths.includes(d))
+    .slice(0, 8);
+  const missing = (path: string) => {
+    const listing = listings[parentOf(path)];
+    return listing !== undefined && !listing.includes(path);
+  };
+
+  const add = (raw: string) => {
+    const path = normalizeDir(raw);
+    if (!path || path.split("/").includes("..")) return;
+    setPaths((cur) => (cur.includes(path) ? cur : [...cur, path]));
+    setTyped("");
+  };
+
+  const trimmedName = name.trim();
+  const nameTaken = taken.includes(trimmedName);
+  const canSave = !!trimmedName && !nameTaken && paths.length > 0 && !saving;
+
+  const save = async () => {
+    setSaving(true);
+    setError(null);
+    try {
+      await onSave({ name: trimmedName, paths, is_default: isDefault });
+    } catch (e) {
+      setError(e instanceof Error ? e.message : String(e));
+      setSaving(false);
+    }
+  };
+
+  return (
+    <div className="modal-overlay" onClick={onCancel}>
+      <div className="modal-content preset-editor" onClick={(e) => e.stopPropagation()}>
+        <h3 className="modal-title">Sparse preset · {project}</h3>
+        <label className="preset-editor-field">
+          <span>Name</span>
+          <input
+            className="project-form-input"
+            value={name}
+            autoFocus
+            placeholder="e.g. payments"
+            onChange={(e) => setName(e.target.value)}
+          />
+        </label>
+        {nameTaken && <p className="project-config-error">Another preset already has that name.</p>}
+
+        <div className="preset-editor-label">
+          Directories <small>(cone mode: each includes everything under it)</small>
+        </div>
+        <ul className="preset-editor-paths">
+          {paths.map((p) => (
+            <li key={p}>
+              <code>{p}</code>
+              {missing(p) && (
+                <span className="preset-editor-missing" title="It can still be saved, e.g. if it is about to land">
+                  ⚠ not on {branch}
+                </span>
+              )}
+              <button
+                className="preset-editor-remove"
+                title="Remove"
+                aria-label={`Remove ${p}`}
+                onClick={() => setPaths((cur) => cur.filter((x) => x !== p))}
+              >
+                ×
+              </button>
+            </li>
+          ))}
+          <li className="preset-editor-input">
+            <input
+              className="project-form-input"
+              value={typed}
+              placeholder={paths.length ? "Add another directory…" : "Type a directory, e.g. services/"}
+              onChange={(e) => setTyped(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === "Enter") {
+                  e.preventDefault();
+                  add(typed);
+                } else if (e.key === "Tab" && suggestions.length && typedNorm) {
+                  // Complete to the first match and descend into it.
+                  e.preventDefault();
+                  setTyped(`${suggestions[0]}/`);
+                }
+              }}
+            />
+          </li>
+        </ul>
+        {suggestions.length > 0 && (
+          <ul className="preset-editor-suggestions">
+            {suggestions.map((d) => (
+              <li key={d}>
+                <button className="preset-editor-suggestion" onClick={() => add(d)} title="Add this directory">
+                  {d}
+                </button>
+                <button
+                  className="preset-editor-descend"
+                  onClick={() => setTyped(`${d}/`)}
+                  title="Show its subdirectories"
+                  aria-label={`Show subdirectories of ${d}`}
+                >
+                  ›
+                </button>
+              </li>
+            ))}
+          </ul>
+        )}
+        <p className="project-config-hint">
+          Always included: files at the repo root, {ALWAYS_SPARSE.join(", ")}
+        </p>
+
+        <label className="preset-editor-check">
+          <input type="checkbox" checked={isDefault} onChange={(e) => setIsDefault(e.target.checked)} />
+          Default for new tasks in this project
+        </label>
+
+        {error && <p className="project-config-error">{error}</p>}
+        <div className="project-form-actions preset-editor-actions">
+          <button className="project-cancel-btn" onClick={onCancel}>
+            Cancel
+          </button>
+          <button className="new-chat-btn" onClick={save} disabled={!canSave}>
+            {saving ? "Saving…" : "Save preset"}
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+/** A project's sparse presets: listed, starred, edited one at a time. Every
+ * change saves the whole list. */
+function PresetsSection({
+  project,
+  onSaved,
+}: {
+  project: Project;
+  onSaved: (presets: SparsePreset[]) => void;
+}) {
+  // null: closed; "new": a new preset; otherwise the index being edited.
+  const [editing, setEditing] = useState<number | "new" | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const presets = project.presets;
+
+  const save = async (next: SparsePreset[]) => {
+    setError(null);
+    onSaved(await setProjectPresets(project.name, next));
+  };
+  const quietly = (next: SparsePreset[]) =>
+    save(next).catch((e) => setError(e instanceof Error ? e.message : String(e)));
+
+  // Starring one unstars the rest: at most one default.
+  const withDefault = (list: SparsePreset[], idx: number | null) =>
+    list.map((p, i) => ({ ...p, is_default: i === idx }));
+
+  return (
+    <div className="project-presets">
+      <div className="project-config-label">Sparse checkout presets</div>
+      <p className="project-config-hint">
+        Named sets of directories a worktree task can be limited to, picked under "Work in a git
+        worktree" in the task form. ★ marks the one preselected for new tasks.
+      </p>
+      {presets.length === 0 && <p className="project-presets-empty">No presets: tasks get a full checkout.</p>}
+      <ul className="project-presets-list">
+        {presets.map((p, idx) => (
+          <li key={p.name} className="project-preset">
+            <button
+              className={`project-preset-star${p.is_default ? " on" : ""}`}
+              title={p.is_default ? "Default for new tasks (click to unset)" : "Make this the default for new tasks"}
+              aria-label={p.is_default ? "Unset default" : "Make default"}
+              onClick={() => quietly(withDefault(presets, p.is_default ? null : idx))}
+            >
+              {p.is_default ? "★" : "☆"}
+            </button>
+            <div className="project-preset-info">
+              <span className="project-preset-name">{p.name}</span>
+              <span className="project-preset-paths">{p.paths.join(" · ")}</span>
+            </div>
+            <div className="project-preset-actions">
+              <button className="project-cancel-btn" onClick={() => setEditing(idx)}>
+                Edit
+              </button>
+              <button
+                className="project-cancel-btn"
+                onClick={() => {
+                  if (confirm(`Delete preset "${p.name}"? Tasks already using it keep their checkout.`))
+                    quietly(presets.filter((_, i) => i !== idx));
+                }}
+              >
+                Delete
+              </button>
+            </div>
+          </li>
+        ))}
+      </ul>
+      <div className="project-form-actions">
+        <button className="new-chat-btn" onClick={() => setEditing("new")}>
+          + New preset
+        </button>
+        {error && <span className="project-config-error">{error}</span>}
+      </div>
+      {editing !== null && (
+        <PresetEditor
+          project={project.name}
+          preset={editing === "new" ? null : presets[editing]}
+          taken={presets.filter((_, i) => i !== editing).map((p) => p.name)}
+          onCancel={() => setEditing(null)}
+          onSave={async (preset) => {
+            const next =
+              editing === "new" ? [...presets, preset] : presets.map((p, i) => (i === editing ? preset : p));
+            const idx = next.indexOf(preset);
+            await save(preset.is_default ? withDefault(next, idx) : next);
+            setEditing(null);
+          }}
+        />
+      )}
+    </div>
+  );
+}
 
 function FolderPicker({
   onSelect,
@@ -96,7 +376,8 @@ function FolderPicker({
   );
 }
 
-/** One project's settings. For now: the instructions its agent runs get. */
+/** One project's settings: the instructions its agent runs get, and its
+ * sparse checkout presets. */
 function ProjectConfig({
   project,
   onBack,
@@ -104,7 +385,7 @@ function ProjectConfig({
 }: {
   project: Project;
   onBack: () => void;
-  onSaved: (instructions: string) => void;
+  onSaved: (changes: Partial<Project>) => void;
 }) {
   const [instructions, setInstructions] = useState(project.instructions);
   const [saving, setSaving] = useState(false);
@@ -117,7 +398,7 @@ function ProjectConfig({
     setError(null);
     try {
       await setProjectInstructions(project.name, instructions);
-      onSaved(instructions);
+      onSaved({ instructions });
       setSaved(true);
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e));
@@ -172,11 +453,20 @@ function ProjectConfig({
         {saved && !dirty && <span className="project-config-status">Saved</span>}
         {error && <span className="project-config-error">{error}</span>}
       </div>
+
+      <PresetsSection project={project} onSaved={(presets) => onSaved({ presets })} />
     </div>
   );
 }
 
-export default function ProjectsView() {
+export default function ProjectsView({
+  configuring,
+  onConfigure,
+}: {
+  /** The project whose settings are open (`#projects/<name>`), if any. */
+  configuring: string | null;
+  onConfigure: (name: string | null) => void;
+}) {
   const [projects, setProjects] = useState<Project[]>([]);
   const [showForm, setShowForm] = useState(false);
   const [name, setName] = useState("");
@@ -186,7 +476,6 @@ export default function ProjectsView() {
   const nameRef = useRef<HTMLInputElement>(null);
   const dragIdx = useRef<number | null>(null);
   const [dragOverIdx, setDragOverIdx] = useState<number | null>(null);
-  const [configuring, setConfiguring] = useState<string | null>(null);
 
   useEffect(() => {
     listProjects().then(setProjects).catch(console.error);
@@ -208,6 +497,7 @@ export default function ProjectsView() {
           name: trimName,
           path: trimPath,
           instructions: prev.find((p) => p.name === trimName)?.instructions ?? "",
+          presets: prev.find((p) => p.name === trimName)?.presets ?? [],
         },
         ...prev.filter((p) => p.name !== trimName),
       ]);
@@ -296,10 +586,10 @@ export default function ProjectsView() {
       <ProjectConfig
         key={configured.name}
         project={configured}
-        onBack={() => setConfiguring(null)}
-        onSaved={(instructions) =>
+        onBack={() => onConfigure(null)}
+        onSaved={(changes) =>
           setProjects((prev) =>
-            prev.map((p) => (p.name === configured.name ? { ...p, instructions } : p)),
+            prev.map((p) => (p.name === configured.name ? { ...p, ...changes } : p)),
           )
         }
       />
@@ -416,13 +706,21 @@ export default function ProjectsView() {
                     instructions
                   </span>
                 )}
+                {p.presets.length > 0 && (
+                  <span
+                    className="project-item-badge"
+                    title={`Sparse presets: ${p.presets.map((x) => x.name).join(", ")}`}
+                  >
+                    {p.presets.length} {p.presets.length === 1 ? "preset" : "presets"}
+                  </span>
+                )}
               </span>
               <span className="project-item-path">{p.path}</span>
             </div>
             <div className="project-item-actions">
               <button
                 className="project-move-btn project-config-btn"
-                onClick={() => setConfiguring(p.name)}
+                onClick={() => onConfigure(p.name)}
                 title="Configure project"
                 aria-label="Configure project"
               >

@@ -599,15 +599,26 @@ interface Route {
   tab: Tab;
   chatId: string | null;
   taskId: number | null;
+  /** The project whose settings the Projects tab shows (`#projects/<name>`). */
+  project: string | null;
 }
 
 function parseHash(): Route {
   const hash = window.location.hash.replace(/^#/, "");
-  const none = { chatId: null, taskId: null };
-  if (hash.startsWith("chat/")) return { tab: "chat", chatId: hash.slice(5) || null, taskId: null };
+  const none = { chatId: null, taskId: null, project: null };
+  if (hash.startsWith("chat/")) return { ...none, tab: "chat", chatId: hash.slice(5) || null };
   if (hash.startsWith("tasks/")) {
     const id = Number(hash.slice(6));
-    return { tab: "tasks", chatId: null, taskId: Number.isInteger(id) && id > 0 ? id : null };
+    return { ...none, tab: "tasks", taskId: Number.isInteger(id) && id > 0 ? id : null };
+  }
+  if (hash.startsWith("projects/")) {
+    let project: string | null = null;
+    try {
+      project = decodeURIComponent(hash.slice(9)) || null;
+    } catch {
+      // A malformed link: just the Projects tab.
+    }
+    return { ...none, tab: "projects", project };
   }
   // Deep links to the overflowed tabs stay valid — they just render with the
   // "More" tab highlighted rather than a tab of their own.
@@ -624,6 +635,13 @@ function App() {
   const [tab, setTab] = useState<Tab>(() => parseHash().tab);
   const [chatId, setChatId] = useState<string | null>(() => parseHash().chatId);
   const [taskId, setTaskId] = useState<number | null>(() => parseHash().taskId);
+  const [project, setProject] = useState<string | null>(() => parseHash().project);
+
+  /** A tab picked from the bar opens at its top, not a project's settings. */
+  const selectTab = (t: Tab) => {
+    setTab(t);
+    setProject(null);
+  };
 
   // Sync hash -> state on popstate (back/forward)
   useEffect(() => {
@@ -638,6 +656,7 @@ function App() {
       if (parsed.tab === "tasks") {
         setTaskId(parsed.taskId);
       }
+      setProject(parsed.project);
     };
     window.addEventListener("hashchange", onHashChange);
     return () => window.removeEventListener("hashchange", onHashChange);
@@ -650,12 +669,14 @@ function App() {
         ? `chat/${chatId}`
         : tab === "tasks" && taskId !== null
           ? `tasks/${taskId}`
-          : tab;
+          : tab === "projects" && project
+            ? `projects/${encodeURIComponent(project)}`
+            : tab;
     if (window.location.hash !== `#${hash}`) {
       window.location.hash = hash;
     }
     window.localStorage.setItem("yuki-tab", tab);
-  }, [tab, chatId, taskId]);
+  }, [tab, chatId, taskId, project]);
 
   // Chat, Tasks and Automations stay mounted once visited and are only hidden
   // when another tab is showing, so switching back costs no requests: their
@@ -677,7 +698,7 @@ function App() {
       case "automations":
         return null;
       case "projects":
-        return <ProjectsView />;
+        return <ProjectsView configuring={project} onConfigure={setProject} />;
       case "status":
         return <StatusView />;
       case "plugins":
@@ -685,7 +706,7 @@ function App() {
       case "sessions":
         return <SessionsView />;
       default:
-        return <MoreView onSelect={setTab} />;
+        return <MoreView onSelect={selectTab} />;
     }
   };
 
@@ -712,7 +733,7 @@ function App() {
             role="tab"
             aria-selected={isActive(t)}
             className={`tab ${isActive(t) ? "active" : ""}`}
-            onClick={() => setTab(t)}
+            onClick={() => selectTab(t)}
           >
             <TabIcon tab={t} />
             <span className="tab-label">

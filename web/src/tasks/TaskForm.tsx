@@ -8,6 +8,9 @@ import { createTask, editTask } from "./api";
 import type { Task, TaskDetail, TaskInput } from "./api";
 import { DRAFT_KEY, loadDraft } from "./draft";
 
+/** The Checkout select's "Manage presets…" entry, which opens the project's settings. */
+const MANAGE = "__manage__";
+
 /**
  * Create a task, or edit one nobody has picked up yet. A new task's agent and
  * project were chosen in the picker (`picked`) or come from its saved draft;
@@ -42,6 +45,8 @@ export default function TaskForm({
         harness: task?.harness ?? picked?.harness ?? "",
         model: task?.model ?? null,
         use_worktree: task?.use_worktree ?? true,
+        // A new task starts on the project's default preset (undefined).
+        sparse_preset: task ? task.sparse_preset : undefined,
         wait_for_mcp: task?.wait_for_mcp ?? false,
         skip_permissions: task?.skip_permissions ?? false,
         depends_on: task?.depends_on ?? [],
@@ -65,6 +70,12 @@ export default function TaskForm({
     localStorage.removeItem(DRAFT_KEY);
     onCancel();
   };
+
+  const presets = projects.find((p) => p.name === input.project)?.presets ?? [];
+  const defaultPreset = presets.find((p) => p.is_default)?.name ?? null;
+  // undefined: the project's default, which the server resolves on create.
+  const presetName = input.sparse_preset === undefined ? defaultPreset : input.sparse_preset;
+  const selectedPreset = presets.find((p) => p.name === presetName);
 
   const byId = new Map(tasks.map((t) => [t.id, t]));
   // Done tasks wouldn't hold anything back, so only open ones are offered.
@@ -98,8 +109,15 @@ export default function TaskForm({
     setError(null);
     try {
       const attachment_ids = uploads.map((u) => u.id);
+      // An edit only sends the preset when it changed: resending the name
+      // would re-read a preset edited (or deleted) since the task was saved.
+      const { sparse_preset, ...rest } = input;
       const saved = task
-        ? await editTask(task.id, { ...input, attachment_ids })
+        ? await editTask(task.id, {
+            ...rest,
+            ...(sparse_preset !== task.sparse_preset && { sparse_preset }),
+            attachment_ids,
+          })
         : await createTask({ ...input, attachment_ids, draft });
       if (!task) localStorage.removeItem(DRAFT_KEY);
       onSaved(saved);
@@ -185,6 +203,44 @@ export default function TaskForm({
             <small>A fresh branch from the default branch. Leave off for read-only tasks.</small>
           </span>
         </label>
+
+        {input.use_worktree && (presets.length > 0 || input.sparse_preset) && (
+          <div className="task-form-sparse">
+            <label>
+              <span className="task-form-deps-label">Checkout</span>
+              <select
+                value={presetName ?? ""}
+                title="Limit the worktree to a few directories (sparse checkout)"
+                onChange={(e) => {
+                  if (e.target.value === MANAGE) {
+                    window.location.hash = `projects/${encodeURIComponent(input.project)}`;
+                    return;
+                  }
+                  set("sparse_preset", e.target.value || null);
+                }}
+              >
+                <option value="">Full checkout</option>
+                {presets.map((p) => (
+                  <option key={p.name} value={p.name}>
+                    {p.name}
+                    {p.is_default ? " ★" : ""}
+                  </option>
+                ))}
+                {presetName && !selectedPreset && (
+                  <option value={presetName}>{presetName} (as saved)</option>
+                )}
+                {!task && <option value={MANAGE}>Manage presets…</option>}
+              </select>
+            </label>
+            <small>
+              {selectedPreset
+                ? selectedPreset.paths.join(" · ")
+                : presetName
+                  ? (task?.sparse_paths ?? []).join(" · ")
+                  : "Every directory in the repo"}
+            </small>
+          </div>
+        )}
 
         <label className="task-form-check">
           <input
@@ -287,7 +343,14 @@ export default function TaskForm({
           allowNoProject={false}
           onPick={(harness, project) => {
             // `harness` is null only without a harness list: keep the current one.
-            setInput((cur) => ({ ...cur, harness: harness ?? cur.harness, model: harness && harness !== cur.harness ? null : cur.model, project: project ?? cur.project }));
+            setInput((cur) => ({
+              ...cur,
+              harness: harness ?? cur.harness,
+              model: harness && harness !== cur.harness ? null : cur.model,
+              project: project ?? cur.project,
+              // Another project's presets: start on its default.
+              sparse_preset: project && project !== cur.project ? undefined : cur.sparse_preset,
+            }));
             setPicking(false);
           }}
           onCancel={() => setPicking(false)}

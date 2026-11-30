@@ -801,6 +801,232 @@
   color: #e03131;
 }
 
+/* ---- Sparse presets ---- */
+
+.project-presets {
+  margin-top: 28px;
+}
+
+.project-presets-empty {
+  margin: 0 0 10px;
+  font-size: 13px;
+  color: var(--text);
+  font-style: italic;
+}
+
+.project-presets-list {
+  list-style: none;
+  margin: 0 0 10px;
+  padding: 0;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+}
+
+.project-presets-list:empty {
+  display: none;
+}
+
+.project-preset {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 8px 10px;
+}
+
+.project-preset + .project-preset {
+  border-top: 1px solid var(--border);
+}
+
+.project-preset-star {
+  background: none;
+  border: none;
+  padding: 2px 4px;
+  font-size: 18px;
+  line-height: 1;
+  color: var(--text);
+  cursor: pointer;
+}
+
+.project-preset-star.on {
+  color: #f59f00;
+}
+
+.project-preset-info {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 2px 12px;
+}
+
+.project-preset-name {
+  font-weight: 600;
+  color: var(--text-h);
+}
+
+.project-preset-paths {
+  font-family: var(--mono, ui-monospace, SFMono-Regular, Menlo, monospace);
+  font-size: 12px;
+  color: var(--text);
+  overflow-wrap: anywhere;
+}
+
+.project-preset-actions {
+  display: flex;
+  gap: 6px;
+  flex-shrink: 0;
+}
+
+.preset-editor {
+  width: min(560px, 100%);
+  box-sizing: border-box;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.preset-editor-field {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  font-size: 14px;
+  color: var(--text-h);
+}
+
+.preset-editor-field input {
+  flex: 1;
+}
+
+.preset-editor-label {
+  margin-top: 6px;
+  font-size: 14px;
+  color: var(--text-h);
+}
+
+.preset-editor-label small {
+  color: var(--text);
+}
+
+.preset-editor-paths {
+  list-style: none;
+  margin: 0;
+  padding: 6px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+}
+
+.preset-editor-paths li {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 3px 4px;
+}
+
+.preset-editor-paths code {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+  font-size: 13px;
+}
+
+.preset-editor-missing {
+  font-size: 12px;
+  color: #e8590c;
+  white-space: nowrap;
+}
+
+.preset-editor-remove,
+.preset-editor-descend {
+  background: none;
+  border: none;
+  color: var(--text);
+  cursor: pointer;
+  font-size: 16px;
+  line-height: 1;
+  padding: 2px 6px;
+  border-radius: 4px;
+}
+
+.preset-editor-remove:hover {
+  color: #e03131;
+}
+
+.preset-editor-input input {
+  flex: 1;
+  width: 100%;
+  box-sizing: border-box;
+}
+
+.preset-editor-suggestions {
+  list-style: none;
+  margin: -4px 0 0;
+  padding: 4px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  max-height: 220px;
+  overflow-y: auto;
+}
+
+.preset-editor-suggestions li {
+  display: flex;
+}
+
+.preset-editor-suggestion {
+  flex: 1;
+  text-align: left;
+  background: none;
+  border: none;
+  padding: 6px 8px;
+  border-radius: 4px;
+  color: var(--text-h);
+  font-family: var(--mono, ui-monospace, SFMono-Regular, Menlo, monospace);
+  font-size: 13px;
+  cursor: pointer;
+}
+
+.preset-editor-suggestion:hover,
+.preset-editor-descend:hover {
+  background: var(--bg-hover, rgba(255, 255, 255, 0.08));
+}
+
+.preset-editor-check {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 14px;
+  color: var(--text-h);
+}
+
+.preset-editor-actions {
+  justify-content: flex-end;
+}
+
+@media (max-width: 640px) {
+  .project-preset {
+    flex-wrap: wrap;
+  }
+
+  .project-preset-info {
+    flex-direction: column;
+  }
+
+  .project-preset-actions {
+    width: 100%;
+    justify-content: flex-end;
+  }
+
+  /* Full screen on a phone. */
+  .modal-content.preset-editor {
+    width: 100%;
+    max-width: none;
+    height: 100%;
+    max-height: none;
+    border-radius: 0;
+    overflow-y: auto;
+  }
+}
+
 /* ---- Folder picker ---- */
 
 .project-path-row {

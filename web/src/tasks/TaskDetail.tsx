@@ -336,6 +336,14 @@ export default function TaskDetail({
           </span>
           {task.branch && <code>{task.branch}</code>}
           {!task.branch && task.use_worktree && <span>worktree</span>}
+          {task.sparse_preset && (
+            <span
+              className="task-sparse-chip"
+              title={["Sparse checkout:", ...task.sparse_paths, "(plus root files, .claude/, .agents/, .github/)"].join("\n")}
+            >
+              ◧ sparse: {task.sparse_preset}
+            </span>
+          )}
           {task.heartbeat && (
             <HeartbeatChip hb={task.heartbeat} />
           )}
