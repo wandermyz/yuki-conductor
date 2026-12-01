@@ -94,7 +94,7 @@ def test_start_thread_notifies_without_the_text(tmp_path, isolated_push_subscrip
 
 
 @pytest.mark.parametrize("delivery", ["reply", "push", "start_thread"])
-def test_conversation_push_waits_until_all_websockets_disconnect(
+def test_conversation_push_sends_even_with_websockets_connected(
     tmp_path, isolated_push_subscriptions, sent, monkeypatch, delivery
 ):
     from yuki_conductor import web_server
@@ -122,12 +122,10 @@ def test_conversation_push_waits_until_all_websockets_disconnect(
             delivered_id = deliver()
             assert first.receive_json()["conversation_id"] == delivered_id
             assert second.receive_json()["conversation_id"] == delivered_id
-            assert sent == []
-        deliver()
-        assert sent == []
+            assert len(sent) == 1
     assert store.list_messages(delivered_id)
     deliver()
-    assert len(sent) == 1
+    assert len(sent) == 2
 
 
 def test_no_subscribers_sends_nothing(tmp_path, sent):
