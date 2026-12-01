@@ -1,6 +1,8 @@
 """Pick up To Do tasks as harness capacity frees up.
 
-One loop thread walks the queue in order and starts each task whose
+One loop thread first moves never-started tasks between To Do and Waiting
+as their dependencies say (`settle_dependencies`), then walks the queue in
+order and starts each task whose
 dependencies are all Done, whose harness is enabled, has a free slot (`config.taskboard_limit`), and isn't paused
 board-wide. Each picked task runs on its own thread via `runner.run_turn`.
 Due heartbeat ticks on waiting tasks are picked up the same way, after the
@@ -15,10 +17,11 @@ from yuki_conductor.harness import HARNESSES
 from yuki_conductor.task_store import DONE, IN_PROGRESS, TODO
 from yuki_conductor.taskboard import runner
 from yuki_conductor.taskboard.transitions import (
-    HEARTBEAT_CLAIMABLE,
     TransitionEvent,
     claim,
     claim_heartbeat,
+    heartbeat_claimable,
+    settle_dependencies,
     transition,
 )
 
@@ -55,7 +58,8 @@ class Harvester:
         """Re-queue tasks a previous daemon left In Progress, at the top so
         they're picked up first. Their session is kept, so they resume. A
         heartbeat tick that was running goes back where it came from instead;
-        its heartbeat fires again soon after the restart."""
+        its heartbeat fires again soon after the restart. Waiting tasks run
+        nothing, so they're left alone."""
         for task in taskboard.store.list_status(IN_PROGRESS):
             if task.heartbeat_return_status:
                 transition(
@@ -66,6 +70,8 @@ class Harvester:
 
     def tick(self) -> list[int]:
         """Start whatever can start now. Returns the ids started."""
+        # Even while paused, so the board shows what waits on what.
+        settle_dependencies()
         if taskboard.board_state.paused():
             return []
         started = []
@@ -77,7 +83,7 @@ class Harvester:
             if task.id in finishing:
                 continue  # back in To Do, but its last turn's thread is still exiting
             if task.id in blocked:
-                continue  # waits for its dependencies to be Done
+                continue  # safety net: settle_dependencies moves it to Waiting
             if task.harness not in HARNESSES:
                 continue  # shown as "harness not enabled" in the UI
             if counts.get(task.harness, 0) >= config.taskboard_limit(task.harness):
@@ -94,8 +100,8 @@ class Harvester:
         return started
 
     def _heartbeats(self, counts: dict[str, int], finishing: set[int]) -> list[int]:
-        """Start due heartbeat ticks on tasks that are waiting (Needs Input or
-        Ready for Review). A task in To Do or In Progress is about to run or
+        """Start due heartbeat ticks on tasks that are waiting (Waiting on the
+        heartbeat, Needs Input or Ready for Review). A task in To Do or In Progress is about to run or
         running; its tick stays due until it's waiting again."""
         started = []
         for hb in heartbeat.due_tasks():
@@ -103,7 +109,7 @@ class Harvester:
             if task is None or task.archived_at is not None:
                 heartbeat.target_gone(hb.target_kind, hb.target_id)
                 continue
-            if task.id in finishing or task.status not in HEARTBEAT_CLAIMABLE:
+            if task.id in finishing or not heartbeat_claimable(task):
                 continue
             if task.harness not in HARNESSES:
                 continue

@@ -21,7 +21,7 @@ from yuki_conductor.heartbeat_store import ERROR, NOTIFIED, QUIET, TASK, Heartbe
 from yuki_conductor.messaging import split_response
 from yuki_conductor.messaging.conversation import NOTIFY_TAG, strip_tags
 from yuki_conductor.store import ProjectStore
-from yuki_conductor.task_store import DONE, NEEDS_INPUT, READY_FOR_REVIEW, TODO, Task
+from yuki_conductor.task_store import DONE, NEEDS_INPUT, READY_FOR_REVIEW, TODO, WAITING, Task
 from yuki_conductor.taskboard import live, prompts
 from yuki_conductor.taskboard.transitions import InvalidTransition, transition
 from yuki_conductor.taskboard.worktree import WorktreeError, ensure_worktree
@@ -81,12 +81,17 @@ def resolve_outcome(
     cancelled: bool,
     has_new_comments: bool,
     heartbeat_tick: bool = False,
+    new_pr: bool = False,
+    heartbeat_active: bool = False,
 ) -> Outcome:
     """Where a task goes when its turn ends. First match wins (see the PRD).
 
     A heartbeat tick ends like any turn up to the agent's own `task ask` /
-    `task done`. After that, a <notify> reply goes to Ready for Review and a
-    quiet one back to where the tick found the task, without a word.
+    `task done`. After that, a <notify> reply or a PR registered during the
+    tick (`new_pr`) goes to Ready for Review and a quiet one back to where the
+    tick found the task, without a word. An ordinary turn that leaves no PR
+    behind while the task has an active (unpaused) heartbeat waits in
+    Waiting for it, without a notification.
     """
     if has_new_comments:
         return Outcome(TODO, "new comment during the turn", notify=False)
@@ -99,11 +104,18 @@ def resolve_outcome(
     if task.done_requested:
         return Outcome(DONE, "the agent marked it done", notify=False)
     if heartbeat_tick:
+        if new_pr:
+            return Outcome(READY_FOR_REVIEW, "heartbeat: PR opened", notify=True)
         if NOTIFY_TAG in result.text:
             return Outcome(READY_FOR_REVIEW, "heartbeat", notify=True)
+        if task.heartbeat_return_status == WAITING and not heartbeat_active:
+            # Stopped or paused during the tick: nothing would wake it again.
+            return Outcome(NEEDS_INPUT, "heartbeat ended", notify=True)
         return Outcome(task.heartbeat_return_status, "heartbeat", notify=False, quiet=True)
     if task.pr_url:
         return Outcome(READY_FOR_REVIEW, "PR opened", notify=True)
+    if heartbeat_active:
+        return Outcome(WAITING, "waiting on its heartbeat", notify=False)
     return Outcome(READY_FOR_REVIEW, "turn finished", notify=True)
 
 
@@ -265,6 +277,7 @@ def _run_turn(task_id: int) -> None:
         return
 
     task = taskboard.store.get(task_id)
+    pr_before = task.pr_url
     live.turn_started(task_id)
     tick_id = hs.store.start_tick(TASK, str(task_id)) if hb else None
     turn = _run(task, cwd, hb)
@@ -293,12 +306,15 @@ def _run_turn(task_id: int) -> None:
     if not task.pr_url and not cancelled and (url := _own_pr_url(text, cwd)):
         task = taskboard.store.update_fields(task_id, pr_url=url, pr_state="OPEN")
 
+    current_hb = hs.store.get(TASK, str(task_id))  # the agent may have set one this turn
     outcome = resolve_outcome(
         task,
         result,
         cancelled=cancelled,
         has_new_comments=_new_comments(task_id, turn.delivered),
         heartbeat_tick=hb is not None,
+        new_pr=bool(task.pr_url) and task.pr_url != pr_before,
+        heartbeat_active=current_hb is not None and not current_hb.paused,
     )
     if result.is_error and outcome.status == NEEDS_INPUT:
         taskboard.store.add_comment(

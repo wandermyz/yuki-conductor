@@ -2,13 +2,21 @@
 import type { Conversation, StreamStep } from "../chat/api";
 import type { Heartbeat } from "../heartbeat/api";
 
-export type TaskStatus = "draft" | "todo" | "in_progress" | "needs_input" | "ready_for_review" | "done";
+export type TaskStatus =
+  | "draft"
+  | "todo"
+  | "waiting"
+  | "in_progress"
+  | "needs_input"
+  | "ready_for_review"
+  | "done";
 
 export type PrState = "OPEN" | "DRAFT" | "MERGED" | "CLOSED";
 
 export const STATUS_LABELS: Record<TaskStatus, string> = {
   draft: "Draft",
   todo: "To Do",
+  waiting: "Waiting",
   in_progress: "In Progress",
   needs_input: "Needs Input",
   ready_for_review: "Ready for Review",

@@ -170,6 +170,8 @@ def update(
         hs.store.update(kind, target_id, **fields)
     if paused is not None:
         hs.store.set_paused(kind, target_id, paused)
+        if paused:
+            _release_waiting_task(kind, target_id, "heartbeat paused")
     changed(kind, target_id)
     wake()
     return hs.store.get(kind, target_id)
@@ -180,6 +182,7 @@ def stop(kind: str, target_id: str) -> bool:
     _check_kind(kind)
     deleted = hs.store.delete(kind, str(target_id))
     if deleted:
+        _release_waiting_task(kind, str(target_id), "heartbeat stopped")
         changed(kind, str(target_id))
     return deleted
 
@@ -252,6 +255,24 @@ def on_task_transition(event) -> None:
         hs.store.postpone(TASK, str(event.task.id))
 
 
+def _release_waiting_task(kind: str, target_id: str, reason: str) -> None:
+    """A task Waiting on the heartbeat that just went away (stopped, expired,
+    paused) would wait forever: hand it back to the user in Needs Input."""
+    if kind != TASK:
+        return
+    from yuki_conductor import taskboard
+    from yuki_conductor.task_store import NEEDS_INPUT, WAITING
+    from yuki_conductor.taskboard.transitions import InvalidTransition, transition
+
+    task = taskboard.store.get(int(target_id))
+    if task is None or task.status != WAITING or task.waits_on_dependencies:
+        return
+    try:
+        transition(task.id, NEEDS_INPUT, reason=reason, notify=True)
+    except InvalidTransition:
+        pass  # moved on meanwhile
+
+
 def _note(kind: str, target_id: str, text: str) -> None:
     """Tell the user something happened to a target's heartbeat, on the target."""
     if kind == TASK:
@@ -275,6 +296,7 @@ def _note(kind: str, target_id: str, text: str) -> None:
 def pause_with_note(kind: str, target_id: str, reason: str) -> None:
     hs.store.set_paused(kind, target_id, True)
     _note(kind, target_id, f"Heartbeat paused: {reason}")
+    _release_waiting_task(kind, target_id, "heartbeat paused")
     changed(kind, target_id)
 
 
@@ -285,6 +307,7 @@ def expire(now: float | None = None) -> list[Heartbeat]:
         if hs.store.delete(hb.target_kind, hb.target_id):
             age = format_duration(hb.expires_at - hb.created_at)
             _note(hb.target_kind, hb.target_id, f"Heartbeat expired after {age}")
+            _release_waiting_task(hb.target_kind, hb.target_id, "heartbeat expired")
             changed(hb.target_kind, hb.target_id)
             gone.append(hb)
     return gone

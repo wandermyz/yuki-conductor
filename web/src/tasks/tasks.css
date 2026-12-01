@@ -119,13 +119,23 @@
   box-sizing: border-box;
 }
 
-.task-column-dot.status-draft {
+.task-column-dot.status-draft,
+.task-column-dot.column-dot-draft {
   background: none;
   border: 1px dashed var(--text);
 }
 
-.task-column-dot.status-in_progress {
+.task-column-dot.status-in_progress,
+.task-column-dot.column-dot-queued {
   background: var(--accent);
+}
+
+.task-column-dot.status-waiting {
+  background: #8b5cf6;
+}
+
+.task-column-dot.column-dot-review {
+  background: #f59e0b;
 }
 
 .task-column-dot.status-needs_input {
@@ -150,6 +160,28 @@
   display: flex;
   flex-direction: column;
   gap: 8px;
+}
+
+/* A column's statuses, each under a small heading. */
+.task-section + .task-section {
+  margin-top: 14px;
+}
+
+.task-section-header {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin: 2px 2px 6px;
+  font-size: 11px;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--text);
+}
+
+.task-section-header .task-column-dot {
+  width: 6px;
+  height: 6px;
 }
 
 .task-column-empty {
@@ -502,6 +534,11 @@
   animation: task-pulse 2s ease-in-out infinite;
 }
 
+.task-status.status-waiting {
+  background: rgba(139, 92, 246, 0.15);
+  color: #6d28d9;
+}
+
 .task-status.status-needs_input {
   background: rgba(245, 158, 11, 0.18);
   color: #b45309;
@@ -527,6 +564,9 @@
   }
   .task-status.status-ready_for_review {
     color: #4ade80;
+  }
+  .task-status.status-waiting {
+    color: #a78bfa;
   }
 }
 
@@ -1219,10 +1259,8 @@ a.pr-marker:hover {
   }
 
   .task-board[data-column="draft"] .column-draft,
-  .task-board[data-column="todo"] .column-todo,
-  .task-board[data-column="in_progress"] .column-in_progress,
-  .task-board[data-column="needs_input"] .column-needs_input,
-  .task-board[data-column="ready_for_review"] .column-ready_for_review,
+  .task-board[data-column="queued"] .column-queued,
+  .task-board[data-column="review"] .column-review,
   .task-board[data-column="done"] .column-done {
     display: flex;
   }
@@ -1232,8 +1270,8 @@ a.pr-marker:hover {
     display: none;
   }
 
-  /* Active: every column but Done, stacked, what needs the user first; empty
-     ones left out, the rest headed by their name. */
+  /* Active: every column but Done, stacked, what needs the user first
+     (Review, Queued, Draft); empty ones left out, the rest headed by their name. */
   .task-board[data-column="active"] {
     display: flex;
     flex-direction: column;
@@ -1253,11 +1291,9 @@ a.pr-marker:hover {
     padding: 0 2px 8px;
   }
 
-  .task-board[data-column="active"] .column-needs_input { order: 0; }
-  .task-board[data-column="active"] .column-ready_for_review { order: 1; }
-  .task-board[data-column="active"] .column-in_progress { order: 2; }
-  .task-board[data-column="active"] .column-todo { order: 3; }
-  .task-board[data-column="active"] .column-draft { order: 4; }
+  .task-board[data-column="active"] .column-review { order: 0; }
+  .task-board[data-column="active"] .column-queued { order: 1; }
+  .task-board[data-column="active"] .column-draft { order: 2; }
 
   .task-column-body {
     overflow: visible;

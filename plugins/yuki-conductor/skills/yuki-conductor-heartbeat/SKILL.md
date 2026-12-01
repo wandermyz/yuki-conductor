@@ -72,8 +72,11 @@ It is a scheduled check, not the user.
 - A failing tick is always shown to the user; three failures in a row pause the
   heartbeat.
 
-A task's heartbeat only fires while the task is waiting (Needs Input or Ready
-for Review), and stops when the task is Done or archived. A conversation's stops
+A task's heartbeat only fires while the task is waiting (Waiting, Needs Input
+or Ready for Review), and stops when the task is Done or archived. A task
+turn that ends with an active heartbeat and no PR goes to Waiting, quietly;
+stopping or pausing the heartbeat then hands the task to the user in Needs
+Input. A conversation's stops
 when it is archived or deleted. The web UI only shows that a heartbeat is
 active (a 🕒 on the conversation or task); the user changes or stops it by
 asking you, so run these commands when they do. They can also stop it outside

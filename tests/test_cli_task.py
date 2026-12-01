@@ -235,9 +235,9 @@ def test_create_with_dependencies_and_show_them(api, capsys):
     assert f"- Depends on: #{a.id} Fix it (todo)" in out
     assert f"- Waiting on #{a.id}, #{b.id} to be done before it starts" in out
     main(["task", "show", str(a.id)])
-    assert f"- Blocks: #{created.id} Later (todo)" in capsys.readouterr().out
-    main(["task", "list", "--status", "todo"])
-    assert f"#{created.id}\tTo Do (waiting on #{a.id}, #{b.id})\tproj\tLater" in capsys.readouterr().out
+    assert f"- Blocks: #{created.id} Later (waiting)" in capsys.readouterr().out
+    main(["task", "list", "--status", "waiting"])
+    assert f"#{created.id}\tWaiting (for #{a.id}, #{b.id})\tproj\tLater" in capsys.readouterr().out
 
 
 def test_create_sparse_flags(api, monkeypatch):

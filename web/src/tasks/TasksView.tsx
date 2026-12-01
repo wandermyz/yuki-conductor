@@ -36,9 +36,10 @@ import {
   setBoardPaused,
   stepsKey,
 } from "./api";
+import { STATUS_LABELS } from "./api";
 import type { BoardState, Task, TaskDetail as Detail, TaskSearchHit, TaskStatus } from "./api";
 import { PrMarker, StatusBadge } from "./common";
-import { HeartbeatMark } from "../heartbeat/Heartbeat";
+import { HeartbeatChip, HeartbeatMark } from "../heartbeat/Heartbeat";
 import { formatWhen } from "./format";
 import TaskDetail from "./TaskDetail";
 import type { Highlight } from "./TaskDetail";
@@ -46,23 +47,23 @@ import { loadDraft } from "./draft";
 import TaskForm from "./TaskForm";
 import "./tasks.css";
 
-/** The board's columns, left to right: the way a task moves. */
-const COLUMNS: { status: TaskStatus; label: string }[] = [
-  { status: "draft", label: "Draft" },
-  { status: "todo", label: "To Do" },
-  { status: "in_progress", label: "In Progress" },
-  { status: "needs_input", label: "Needs Input" },
-  { status: "ready_for_review", label: "Review" },
-  { status: "done", label: "Done" },
+/** The board's columns, left to right: the way a task moves. Each groups
+ *  one or more statuses, shown as sections in this order. */
+type ColumnId = "draft" | "queued" | "review" | "done";
+const COLUMNS: { id: ColumnId; label: string; statuses: TaskStatus[] }[] = [
+  { id: "draft", label: "Draft", statuses: ["draft"] },
+  { id: "queued", label: "Queued", statuses: ["todo", "waiting", "in_progress"] },
+  { id: "review", label: "Review", statuses: ["needs_input", "ready_for_review"] },
+  { id: "done", label: "Done", statuses: ["done"] },
 ];
 
-/** Columns whose order is the user's, dragged to reorder. Everything else
- *  moves only as the agent works, so nothing crosses columns by hand. */
+/** Sections whose order is the user's, dragged to reorder. Everything else
+ *  moves only as the agent works, so nothing crosses sections by hand. */
 const SORTABLE: ReadonlySet<TaskStatus> = new Set(["draft", "todo"]);
 
-/** What a phone shows: one column, or "active" (the default), every column
- *  but Done, stacked in the order things need the user (see tasks.css). */
-type MobileView = TaskStatus | "active";
+/** What a phone shows: one column, or "active" (the default): Review, then
+ *  Queued, then Draft, stacked in the order things need the user (see tasks.css). */
+type MobileView = ColumnId | "active";
 const MOBILE_COLUMN_KEY = "tasks-mobile-column";
 
 const MOBILE_QUERY = "(max-width: 640px)";
@@ -78,48 +79,21 @@ function useIsMobile(): boolean {
   return mobile;
 }
 
-/**
- * To Do in the order the harvester will pick it up. Tasks run in parallel, so
- * this goes in waves: first those free to start now, then those waiting only
- * on tasks already started, then those waiting on the first wave, and so on;
- * by queue position within a wave.
- */
-function pickupOrder(todo: Task[]): Task[] {
-  const byId = new Map(todo.map((t) => [t.id, t]));
-  const wave = new Map<number, number>();
-  const waveOf = (t: Task, seen: Set<number>): number => {
-    const known = wave.get(t.id);
-    if (known !== undefined) return known;
-    if (seen.has(t.id)) return 0; // a cycle: never picked up, so it doesn't matter
-    seen.add(t.id);
-    let w = t.blocked_by.length > 0 ? 1 : 0;
-    for (const d of t.blocked_by) {
-      const dep = byId.get(d);
-      if (dep) w = Math.max(w, waveOf(dep, seen) + 1);
-    }
-    wave.set(t.id, w);
-    return w;
-  };
-  for (const t of todo) waveOf(t, new Set());
-  return [...todo].sort(
-    (a, b) => wave.get(a.id)! - wave.get(b.id)! || a.sort_order - b.sort_order || a.id - b.id,
-  );
-}
-
-/** Each column's cards: To Do in pickup order, Draft in the user's order,
- *  the rest most recently changed first. */
-function byColumn(tasks: Task[]): Record<TaskStatus, Task[]> {
-  const cols = Object.fromEntries(COLUMNS.map((c) => [c.status, [] as Task[]])) as Record<
-    TaskStatus,
-    Task[]
-  >;
-  for (const t of tasks) cols[t.status].push(t);
-  cols.todo = pickupOrder(cols.todo);
-  cols.draft.sort((a, b) => a.sort_order - b.sort_order || a.id - b.id);
-  for (const s of ["in_progress", "needs_input", "ready_for_review", "done"] as const) {
-    cols[s].sort((a, b) => b.updated_at - a.updated_at);
+/** Each status's cards. Draft, To Do and Waiting in queue order (To Do is
+ *  the pickup order: a task its dependencies hold back is in Waiting, not
+ *  here); the rest most recently changed first. */
+function byStatus(tasks: Task[]): Record<TaskStatus, Task[]> {
+  const groups = Object.fromEntries(
+    COLUMNS.flatMap((c) => c.statuses).map((s) => [s, [] as Task[]]),
+  ) as Record<TaskStatus, Task[]>;
+  for (const t of tasks) groups[t.status].push(t);
+  for (const s of ["draft", "todo", "waiting"] as const) {
+    groups[s].sort((a, b) => a.sort_order - b.sort_order || a.id - b.id);
   }
-  return cols;
+  for (const s of ["in_progress", "needs_input", "ready_for_review", "done"] as const) {
+    groups[s].sort((a, b) => b.updated_at - a.updated_at);
+  }
+  return groups;
 }
 
 function TaskCard({
@@ -137,6 +111,7 @@ function TaskCard({
     id: task.id,
     disabled: !draggable,
   });
+  const waiting = task.status === "waiting";
   return (
     <li
       ref={setNodeRef}
@@ -167,11 +142,13 @@ function TaskCard({
         <HarnessIcon name={task.harness} />
         <span className="task-card-project">{task.project}</span>
         {task.pr_url && <PrMarker url={task.pr_url} state={task.pr_state} />}
-        {task.heartbeat && <HeartbeatMark hb={task.heartbeat} />}
+        {/* A task waiting on its heartbeat says when it checks next. */}
+        {task.heartbeat &&
+          (waiting ? <HeartbeatChip hb={task.heartbeat} /> : <HeartbeatMark hb={task.heartbeat} />)}
         {task.comment_count ? <span>💬 {task.comment_count}</span> : null}
         {task.blocked_by.length > 0 && (
           <span className="task-row-blocked" title="Starts once these tasks are Done">
-            ⏳ {task.blocked_by.map((id) => `#${id}`).join(", ")}
+            ⏳ waits for {task.blocked_by.map((id) => `#${id}`).join(", ")}
           </span>
         )}
         <span className="task-row-time">{formatWhen(task.updated_at)}</span>
@@ -183,26 +160,25 @@ function TaskCard({
   );
 }
 
-/** One column. Draft and To Do are each a sortable list of their own, so a
- *  card can be reordered but never dropped into another column. */
-function BoardColumn({
+/** One status's cards within a column. Draft and To Do are each a sortable
+ *  list of their own, so a card can be reordered but never dropped into
+ *  another section. */
+function BoardSection({
   status,
-  label,
   tasks,
+  heading,
   selectedId,
   onOpen,
   onReorder,
   onDragging,
-  footer,
 }: {
   status: TaskStatus;
-  label: string;
   tasks: Task[];
+  heading: boolean;
   selectedId: number | null;
   onOpen: (id: number) => void;
   onReorder: (ids: number[]) => void;
   onDragging: (on: boolean) => void;
-  footer?: React.ReactNode;
 }) {
   const sortable = SORTABLE.has(status) && tasks.length > 1;
   const ids = tasks.map((t) => t.id);
@@ -230,32 +206,80 @@ function BoardColumn({
     </ul>
   );
   return (
-    <section
-      className={`task-column column-${status} ${tasks.length === 0 ? "empty" : ""}`}
-      aria-label={label}
-    >
+    <div className={`task-section section-${status}`}>
+      {heading && (
+        <h4 className="task-section-header">
+          <span className={`task-column-dot status-${status}`} aria-hidden="true" />
+          {STATUS_LABELS[status]}
+          <span className="task-filter-count">{tasks.length}</span>
+        </h4>
+      )}
+      {sortable ? (
+        <DndContext
+          sensors={sensors}
+          collisionDetection={closestCenter}
+          onDragStart={() => onDragging(true)}
+          onDragCancel={() => onDragging(false)}
+          onDragEnd={onDragEnd}
+        >
+          <SortableContext items={ids} strategy={verticalListSortingStrategy}>
+            {cards}
+          </SortableContext>
+        </DndContext>
+      ) : (
+        cards
+      )}
+    </div>
+  );
+}
+
+/** One column: its statuses' sections in order, empty ones left out. A
+ *  column of a single status needs no section heading; its own says it. */
+function BoardColumn({
+  id,
+  label,
+  statuses,
+  groups,
+  selectedId,
+  onOpen,
+  onReorder,
+  onDragging,
+  footer,
+}: {
+  id: ColumnId;
+  label: string;
+  statuses: TaskStatus[];
+  groups: Record<TaskStatus, Task[]>;
+  selectedId: number | null;
+  onOpen: (id: number) => void;
+  onReorder: (ids: number[]) => void;
+  onDragging: (on: boolean) => void;
+  footer?: React.ReactNode;
+}) {
+  const count = statuses.reduce((n, s) => n + groups[s].length, 0);
+  return (
+    <section className={`task-column column-${id} ${count === 0 ? "empty" : ""}`} aria-label={label}>
       <header className="task-column-header">
-        <span className={`task-column-dot status-${status}`} aria-hidden="true" />
+        <span className={`task-column-dot column-dot-${id}`} aria-hidden="true" />
         <h3>{label}</h3>
-        <span className="task-filter-count">{tasks.length}</span>
+        <span className="task-filter-count">{count}</span>
       </header>
       <div className="task-column-body">
-        {sortable ? (
-          <DndContext
-            sensors={sensors}
-            collisionDetection={closestCenter}
-            onDragStart={() => onDragging(true)}
-            onDragCancel={() => onDragging(false)}
-            onDragEnd={onDragEnd}
-          >
-            <SortableContext items={ids} strategy={verticalListSortingStrategy}>
-              {cards}
-            </SortableContext>
-          </DndContext>
-        ) : (
-          cards
-        )}
-        {tasks.length === 0 && <p className="task-column-empty">Nothing here</p>}
+        {statuses
+          .filter((s) => groups[s].length > 0)
+          .map((s) => (
+            <BoardSection
+              key={s}
+              status={s}
+              tasks={groups[s]}
+              heading={statuses.length > 1}
+              selectedId={selectedId}
+              onOpen={onOpen}
+              onReorder={onReorder}
+              onDragging={onDragging}
+            />
+          ))}
+        {count === 0 && <p className="task-column-empty">Nothing here</p>}
         {footer}
       </div>
     </section>
@@ -507,7 +531,9 @@ export default function TasksView({
     onSelectId(hit.task_id);
   };
 
-  const columns = useMemo(() => byColumn(tasks), [tasks]);
+  const groups = useMemo(() => byStatus(tasks), [tasks]);
+  const columnCount = (c: (typeof COLUMNS)[number]) =>
+    c.statuses.reduce((n, s) => n + groups[s].length, 0);
 
   const shownDetail = detail && detail.id === selectedId ? detail : null;
 
@@ -517,7 +543,7 @@ export default function TasksView({
     () => localStorage.getItem(MOBILE_COLUMN_KEY) as MobileView | null,
   );
   const shownColumn: MobileView =
-    mobileColumn && COLUMNS.some((c) => c.status === mobileColumn) ? mobileColumn : "active";
+    mobileColumn && COLUMNS.some((c) => c.id === mobileColumn) ? mobileColumn : "active";
   const activeCount = tasks.filter((t) => t.status !== "done").length;
   const pickColumn = (s: MobileView) => {
     setMobileColumn(s);
@@ -631,8 +657,8 @@ export default function TasksView({
               >
                 <option value="active">Active ({activeCount})</option>
                 {COLUMNS.map((c) => (
-                  <option key={c.status} value={c.status}>
-                    {c.label} ({columns[c.status].length})
+                  <option key={c.id} value={c.id}>
+                    {c.label} ({columnCount(c)})
                   </option>
                 ))}
               </select>
@@ -644,16 +670,17 @@ export default function TasksView({
               )}
               {COLUMNS.map((c) => (
                 <BoardColumn
-                  key={c.status}
-                  status={c.status}
+                  key={c.id}
+                  id={c.id}
                   label={c.label}
-                  tasks={columns[c.status]}
+                  statuses={c.statuses}
+                  groups={groups}
                   selectedId={selectedId}
                   onOpen={onSelectId}
                   onReorder={reorder}
                   onDragging={setDragging}
                   footer={
-                    c.status === "done" && (
+                    c.id === "done" && (
                       <label className="task-old-toggle">
                         <input
                           type="checkbox"

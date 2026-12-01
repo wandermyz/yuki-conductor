@@ -13,6 +13,7 @@ from pathlib import Path
 
 from yuki_conductor.cli_http import api_request
 from yuki_conductor.cli_search import link
+from yuki_conductor.task_store import STATUSES
 
 
 def register(sub) -> argparse.ArgumentParser:
@@ -23,7 +24,7 @@ def register(sub) -> argparse.ArgumentParser:
     show.add_argument("id", nargs="?", type=int)
 
     lst = tsub.add_parser("list", help="List tasks")
-    lst.add_argument("--status", help="draft, todo, in_progress, needs_input, ready_for_review or done")
+    lst.add_argument("--status", choices=STATUSES, help="Only tasks in this status")
     lst.add_argument("--project")
     lst.add_argument("--old", action="store_true", help="Include tasks done over 30 days ago")
 
@@ -181,7 +182,7 @@ def handle(args) -> None:
                 continue
             waiting = ""
             if t.get("blocked_by"):
-                waiting = " (waiting on " + ", ".join(f"#{i}" for i in t["blocked_by"]) + ")"
+                waiting = " (for " + ", ".join(f"#{i}" for i in t["blocked_by"]) + ")"
             print(f"#{t['id']}\t{t['status_label']}{waiting}\t{t['project']}\t{t['title']}")
     elif cmd == "comment":
         task_id, text = _split_id(args.args)

@@ -25,20 +25,25 @@ from yuki_conductor.store import _SqliteKVStore
 
 DRAFT = "draft"
 TODO = "todo"
+WAITING = "waiting"
 IN_PROGRESS = "in_progress"
 NEEDS_INPUT = "needs_input"
 READY_FOR_REVIEW = "ready_for_review"
 DONE = "done"
-STATUSES = (DRAFT, TODO, IN_PROGRESS, NEEDS_INPUT, READY_FOR_REVIEW, DONE)
+STATUSES = (DRAFT, TODO, WAITING, IN_PROGRESS, NEEDS_INPUT, READY_FOR_REVIEW, DONE)
 
 STATUS_LABELS = {
     DRAFT: "Draft",
     TODO: "To Do",
+    WAITING: "Waiting",
     IN_PROGRESS: "In Progress",
     NEEDS_INPUT: "Needs Input",
     READY_FOR_REVIEW: "Ready for Review",
     DONE: "Done",
 }
+
+# A task nobody has picked up yet can be edited in these.
+EDITABLE_STATUSES = (DRAFT, TODO, WAITING)
 
 COMMENT_AUTHORS = ("user", "agent", "system", "github")
 
@@ -114,7 +119,15 @@ class Task:
     @property
     def editable(self) -> bool:
         """Only a task nobody has picked up yet may be edited."""
-        return self.status in (DRAFT, TODO) and self.started_at is None
+        return self.status in EDITABLE_STATUSES and self.started_at is None
+
+    @property
+    def waits_on_dependencies(self) -> bool:
+        """In Waiting because its dependencies hold back its first pickup. A
+        task that has run waits on its heartbeat instead (see `blocked_by`:
+        only a task never picked up waits on dependencies)."""
+        return self.status == WAITING and self.started_at is None
+
 
 
 @dataclass
@@ -441,8 +454,8 @@ class TaskStore:
         return self.get(task_id)
 
     def edit_if_untouched(self, task_id: int, **fields) -> bool:
-        """Like `update_fields`, but only while the task is a draft or To Do and
-        has never been picked up, checked in the same statement so a pickup can't slip
+        """Like `update_fields`, but only while the task is a draft, To Do or
+        Waiting and has never been picked up, checked in the same statement so a pickup can't slip
         in between. Returns whether the edit happened."""
         unknown = set(fields) - _UPDATABLE
         if unknown:
@@ -459,9 +472,9 @@ class TaskStore:
             con = self._connect()
             try:
                 cur = con.execute(
-                    f"UPDATE tasks SET {assignments} WHERE id = ? AND status IN (?, ?) "
+                    f"UPDATE tasks SET {assignments} WHERE id = ? AND status IN (?, ?, ?) "
                     "AND started_at IS NULL",
-                    (*fields.values(), task_id, DRAFT, TODO),
+                    (*fields.values(), task_id, *EDITABLE_STATUSES),
                 )
                 if cur.rowcount == 1 and fields.keys() & {"title", "body"}:
                     _index_task(con, task_id)
@@ -493,14 +506,16 @@ class TaskStore:
     def claim_heartbeat(self, task_id: int, expected: str) -> bool:
         """Move a waiting task to In Progress for a heartbeat tick, remembering
         `expected` as where a quiet tick returns it. Compare-and-set like
-        `claim`."""
+        `claim`. A task waiting on its dependencies (never picked up) is
+        never claimed."""
         with self._lock:
             con = self._connect()
             try:
                 cur = con.execute(
                     "UPDATE tasks SET status = ?, heartbeat_return_status = ?, updated_at = ? "
-                    "WHERE id = ? AND status = ? AND archived_at IS NULL",
-                    (IN_PROGRESS, expected, time.time(), task_id, expected),
+                    "WHERE id = ? AND status = ? AND archived_at IS NULL "
+                    "AND (status != ? OR started_at IS NOT NULL)",
+                    (IN_PROGRESS, expected, time.time(), task_id, expected, WAITING),
                 )
                 con.commit()
                 return cur.rowcount == 1
