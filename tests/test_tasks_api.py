@@ -623,3 +623,34 @@ def test_follow_up_inherits_the_parents_checkout(sparse_client):
     assert _checkout(_create(sparse_client, parent_task_id=parent["id"], sparse_preset=None)) == (None, [])
     # In another project the parent's directories mean nothing.
     assert _checkout(_create(sparse_client, parent_task_id=parent["id"], project="other")) == (None, [])
+
+
+def test_start_conversation_inherits_task_settings(client, monkeypatch, tmp_path):
+    from yuki_conductor.conversation_store import ConversationStore
+
+    monkeypatch.setattr(web_server, "conv_store", ConversationStore(db_path=tmp_path / "c.db"))
+    monkeypatch.setattr(web_server, "HARNESSES", {"claude-code": object(), "pi": object()})
+    task = _create(client, harness="pi", wait_for_mcp=True, skip_permissions=True)
+    taskboard.store.update_fields(task["id"], model="fast")
+
+    r = client.post(f"/api/tasks/{task['id']}/conversation")
+    assert r.status_code == 201, r.text
+    conv = r.json()
+    assert conv["project"] == "proj" and conv["harness"] == "pi"
+    assert conv["model"] == "fast"
+    assert conv["wait_for_mcp"] is True and conv["skip_permissions"] is True
+    assert conv["title"] is None  # the prefilled first message titles it
+    assert client.get(f"/api/conversations/{conv['id']}").status_code == 200
+
+    plain = _create(client)
+    conv = client.post(f"/api/tasks/{plain['id']}/conversation").json()
+    assert conv["harness"] == "claude-code" and conv["model"] is None
+    assert conv["wait_for_mcp"] is False and conv["skip_permissions"] is False
+
+
+def test_start_conversation_refuses_unknown_task_or_disabled_harness(client, monkeypatch):
+    assert client.post("/api/tasks/999/conversation").status_code == 404
+    task = _create(client, harness="pi")
+    monkeypatch.setattr(web_server, "HARNESSES", {"claude-code": object()})
+    r = client.post(f"/api/tasks/{task['id']}/conversation")
+    assert r.status_code == 400 and "isn't enabled" in r.json()["detail"]

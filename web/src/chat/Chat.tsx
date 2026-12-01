@@ -1362,6 +1362,16 @@ export default function Chat({
     return () => unsub();
   }, [loadSteps]);
 
+  // A conversation opened by link before this list knew of it (one started
+  // from a task, say): fetch the list again, once per id.
+  const fetchedFor = useRef<string | null>(null);
+  useEffect(() => {
+    if (!selected || fetchedFor.current === selected) return;
+    if (conversations.some((c) => c.id === selected)) return;
+    fetchedFor.current = selected;
+    listConversations().then(setConversations).catch(console.error);
+  }, [selected, conversations]);
+
   useEffect(() => {
     listConversations().then(setConversations).catch(console.error);
     fetchStatuses().then((s) => setStatuses(s as Record<string, ConvStatus>)).catch(console.error);

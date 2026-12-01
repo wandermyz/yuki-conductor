@@ -1,5 +1,5 @@
 /** Typed client for the taskboard API (src/yuki_conductor/taskboard/routes.py). */
-import type { StreamStep } from "../chat/api";
+import type { Conversation, StreamStep } from "../chat/api";
 import type { Heartbeat } from "../heartbeat/api";
 
 export type TaskStatus = "draft" | "todo" | "in_progress" | "needs_input" | "ready_for_review" | "done";
@@ -182,6 +182,19 @@ export const queueTask = (id: number) => call<Task>("POST", `/api/tasks/${id}/qu
 export const cancelTask = (id: number) => call<Task>("POST", `/api/tasks/${id}/cancel`);
 export const markTaskDone = (id: number) => call<Task>("POST", `/api/tasks/${id}/done`);
 export const reopenTask = (id: number) => call<Task>("POST", `/api/tasks/${id}/reopen`);
+/** A web conversation set up like the task's runs (project, harness, model,
+ * Wait for MCP, Skip Permissions); its first message is left to the user. */
+export const startTaskConversation = (id: number) =>
+  call<Conversation>("POST", `/api/tasks/${id}/conversation`);
+
+/** The first message prefilled in a conversation started from a task. */
+export function taskConversationPrompt(task: { id: number; title: string; worktree_path: string | null }): string {
+  const where = task.worktree_path ? ` Its worktree is ${task.worktree_path}.` : "";
+  return (
+    `About task #${task.id} "${task.title}" ` +
+    `(\`yuki-conductor task show ${task.id}\` has its details and timeline).${where}\n\n`
+  );
+}
 export const retryCleanup = (id: number) => call<Task>("POST", `/api/tasks/${id}/cleanup`);
 export const archiveTask = (id: number) => call<{ ok: boolean }>("POST", `/api/tasks/${id}/archive`);
 export const moveTaskToTop = (id: number) => call<Task>("POST", `/api/tasks/${id}/top`);

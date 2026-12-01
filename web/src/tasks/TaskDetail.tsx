@@ -17,6 +17,8 @@ import {
   reopenTask,
   moveTaskToTop,
   retryCleanup,
+  startTaskConversation,
+  taskConversationPrompt,
 } from "./api";
 import type { TaskAttachment, TaskComment, TaskDetail as Detail } from "./api";
 import { PrMarker, StatusBadge } from "./common";
@@ -24,6 +26,43 @@ import { HeartbeatChip } from "../heartbeat/Heartbeat";
 import { formatWhen } from "./format";
 
 const IMAGE_RE = /\.(png|jpe?g|gif|webp|svg)$/i;
+
+interface MenuItem {
+  label: string;
+  onClick: () => void;
+  danger?: boolean;
+  disabled?: boolean;
+}
+
+/** The detail bar's "⋯" menu; shares the chat menu's look. */
+function TaskMenu({ items, onClose }: { items: MenuItem[]; onClose: () => void }) {
+  const ref = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const handler = (e: MouseEvent) => {
+      if (ref.current && !ref.current.parentElement?.contains(e.target as Node)) onClose();
+    };
+    document.addEventListener("mousedown", handler);
+    return () => document.removeEventListener("mousedown", handler);
+  }, [onClose]);
+  return (
+    <div className="conv-menu task-menu" ref={ref} role="menu">
+      {items.map((item) => (
+        <button
+          key={item.label}
+          role="menuitem"
+          className={`conv-menu-item${item.danger ? " conv-menu-item-danger" : ""}`}
+          disabled={item.disabled}
+          onClick={() => {
+            onClose();
+            item.onClick();
+          }}
+        >
+          {item.label}
+        </button>
+      ))}
+    </div>
+  );
+}
 
 function Attachments({ items }: { items: TaskAttachment[] }) {
   if (!items.length) return null;
@@ -161,6 +200,8 @@ export default function TaskDetail({
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [showSession, setShowSession] = useState(false);
+  const [menuOpen, setMenuOpen] = useState(false);
+  const closeMenu = useCallback(() => setMenuOpen(false), []);
   const [refreshingPr, setRefreshingPr] = useState(false);
   const timelineRef = useRef<HTMLDivElement>(null);
   const composerRef = useRef<HTMLTextAreaElement>(null);
@@ -225,6 +266,19 @@ export default function TaskDetail({
       onChanged(); // show the cleanup error, if that's what failed
     }
     setBusy(false);
+  };
+
+  // A chat set up like the task's runs, opened with a first message about
+  // the task waiting in its composer (the chat keeps drafts per conversation).
+  const startConversation = async () => {
+    setError(null);
+    try {
+      const conv = await startTaskConversation(task.id);
+      localStorage.setItem(`draft:${conv.id}`, taskConversationPrompt(task));
+      window.location.hash = `chat/${conv.id}`;
+    } catch (e) {
+      setError(e instanceof Error ? e.message : String(e));
+    }
   };
 
   const refreshPr = async () => {
@@ -301,7 +355,6 @@ export default function TaskDetail({
         </h2>
         <div className="task-actions">
           {task.editable && <button onClick={onEdit}>Edit</button>}
-          <button onClick={() => setShowSession(true)}>Session ID</button>
           {task.status === "draft" && (
             <button className="primary" title="Queue it for an agent to pick up" onClick={() => act(() => queueTask(task.id))}>
               Queue
@@ -316,14 +369,31 @@ export default function TaskDetail({
           {(task.status === "needs_input" || task.status === "ready_for_review") && (
             <button onClick={() => act(() => markTaskDone(task.id))}>Mark done</button>
           )}
-          {task.status === "done" && (
-            <button onClick={() => act(() => reopenTask(task.id))}>Reopen</button>
-          )}
-          {task.status !== "in_progress" && (
-            <button disabled={busy} onClick={archive}>
-              Archive
+          <div className="menu-anchor">
+            <button
+              className="task-more"
+              onClick={() => setMenuOpen((o) => !o)}
+              aria-label="More actions"
+              title="More actions"
+            >
+              ⋯
             </button>
-          )}
+            {menuOpen && (
+              <TaskMenu
+                onClose={closeMenu}
+                items={[
+                  { label: "Start a Conversation", onClick: startConversation },
+                  { label: "Session ID", onClick: () => setShowSession(true) },
+                  ...(task.status === "done"
+                    ? [{ label: "Reopen", onClick: () => act(() => reopenTask(task.id)) }]
+                    : []),
+                  ...(task.status !== "in_progress"
+                    ? [{ label: "Archive", onClick: archive, danger: true, disabled: busy }]
+                    : []),
+                ]}
+              />
+            )}
+          </div>
         </div>
       </div>
 
