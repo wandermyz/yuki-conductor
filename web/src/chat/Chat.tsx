@@ -1,6 +1,7 @@
 import { ModelPicker } from "./shared";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { memo, useCallback, useEffect, useRef, useState } from "react";
 import ReactMarkdown from "react-markdown";
+import type { Components } from "react-markdown";
 import remarkGfm from "remark-gfm";
 import {
   cancelProcessing,
@@ -137,11 +138,15 @@ function NotificationToggle() {
 /* ---------- Notification sound (iOS-safe) ---------- */
 
 let sharedAudioCtx: AudioContext | null = null;
+/** Set once a user gesture has started the context, so later resumes are allowed. */
+let audioUnlocked = false;
+let soundsPlaying = 0;
 
 function getAudioContext(): AudioContext | null {
   try {
     if (!sharedAudioCtx || sharedAudioCtx.state === "closed") {
       sharedAudioCtx = new AudioContext();
+      audioUnlocked = false;
     }
     return sharedAudioCtx;
   } catch {
@@ -149,25 +154,51 @@ function getAudioContext(): AudioContext | null {
   }
 }
 
+/** A running context renders silence nonstop, keeping an audio thread and the
+ *  browser's audio process busy for as long as the page is open. Suspend it
+ *  whenever no sound is playing. */
+function suspendIdleAudio(ctx: AudioContext) {
+  if (soundsPlaying === 0 && ctx.state === "running") ctx.suspend().catch(() => {});
+}
+
 /** Call from a user-gesture handler to unlock audio on iOS Safari. */
 function unlockAudio() {
   const ctx = getAudioContext();
-  if (ctx && ctx.state === "suspended") ctx.resume();
+  if (!ctx || audioUnlocked) return;
+  ctx
+    .resume()
+    .then(() => {
+      audioUnlocked = true;
+      suspendIdleAudio(ctx);
+    })
+    .catch(() => {});
 }
 
 function playNotificationSound() {
   const ctx = getAudioContext();
-  if (!ctx || ctx.state !== "running") return;
-  const osc = ctx.createOscillator();
-  const gain = ctx.createGain();
-  osc.connect(gain);
-  gain.connect(ctx.destination);
-  osc.frequency.value = 660;
-  osc.type = "sine";
-  gain.gain.setValueAtTime(0.3, ctx.currentTime);
-  gain.gain.exponentialRampToValueAtTime(0.01, ctx.currentTime + 0.3);
-  osc.start(ctx.currentTime);
-  osc.stop(ctx.currentTime + 0.3);
+  if (!ctx || !audioUnlocked) return;
+  soundsPlaying++;
+  ctx
+    .resume()
+    .then(() => {
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      osc.connect(gain);
+      gain.connect(ctx.destination);
+      osc.frequency.value = 660;
+      osc.type = "sine";
+      gain.gain.setValueAtTime(0.3, ctx.currentTime);
+      gain.gain.exponentialRampToValueAtTime(0.01, ctx.currentTime + 0.3);
+      osc.onended = () => {
+        soundsPlaying--;
+        suspendIdleAudio(ctx);
+      };
+      osc.start(ctx.currentTime);
+      osc.stop(ctx.currentTime + 0.3);
+    })
+    .catch(() => {
+      soundsPlaying--;
+    });
 }
 
 function formatTime(ts: number): string {
@@ -615,6 +646,22 @@ function MessageActions({
   );
 }
 
+const REMARK_PLUGINS = [remarkGfm];
+const MARKDOWN_COMPONENTS: Components = {
+  a: ({ node: _node, ...props }) => <a {...props} target="_blank" rel="noreferrer" />,
+};
+
+/** Parsing Markdown is the costly part of a bubble, and `Chat` re-renders the
+ *  whole thread on every streamed step, so a message re-parses only when its
+ *  text changes. */
+const MessageText = memo(function MessageText({ text }: { text: string }) {
+  return (
+    <ReactMarkdown remarkPlugins={REMARK_PLUGINS} components={MARKDOWN_COMPONENTS}>
+      {text}
+    </ReactMarkdown>
+  );
+});
+
 function MessageBubble({
   msg,
   highlighted,
@@ -632,16 +679,7 @@ function MessageBubble({
     >
       {msg.text && (
         <div className="bubble-text markdown">
-          <ReactMarkdown
-            remarkPlugins={[remarkGfm]}
-            components={{
-              a: ({ node: _node, ...props }) => (
-                <a {...props} target="_blank" rel="noreferrer" />
-              ),
-            }}
-          >
-            {msg.text}
-          </ReactMarkdown>
+          <MessageText text={msg.text} />
         </div>
       )}
       {msg.attachments.length > 0 && (
