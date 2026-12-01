@@ -247,9 +247,13 @@ class ClaudeStreamParser:
     def __init__(self) -> None:
         self._final: dict | None = None
         self._last_assistant: dict | None = None
+        self.session_id: str | None = None
 
     def feed(self, line: str) -> list[StreamEvent]:
         events, final, assistant = parse_stream_line(line)
+        for event in events:
+            if event.kind == "init" and event.detail.get("session_id"):
+                self.session_id = event.detail["session_id"]
         if final is not None:
             self._final = final
         if assistant is not None:
@@ -258,7 +262,8 @@ class ClaudeStreamParser:
 
     def finish(self, raw_stdout: str, fallback_session_id: str | None) -> RunResult:
         return build_result(
-            self._final, raw_stdout, fallback_session_id, self._last_assistant
+            self._final, raw_stdout, self.session_id or fallback_session_id,
+            self._last_assistant,
         )
 
     def failure(self) -> str | None:

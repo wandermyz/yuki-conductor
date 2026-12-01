@@ -86,6 +86,10 @@ class Launch:
 class StreamParser(Protocol):
     """Stateful, one per run: fed stdout line by line, then asked for the result."""
 
+    # The session the run opened or resumed, as soon as the stream names it.
+    # A run stopped before its final record still has one worth resuming.
+    session_id: str | None
+
     def feed(self, line: str) -> list[StreamEvent]: ...
 
     def finish(self, raw_stdout: str, fallback_session_id: str | None) -> RunResult: ...

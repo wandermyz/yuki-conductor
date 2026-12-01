@@ -447,6 +447,35 @@ def test_cancelled_run_is_flagged():
     assert result.cancelled and not result.is_error
 
 
+def test_cancelled_first_turn_keeps_its_session():
+    """A first turn stopped midway never writes its result record; the session
+    the init record named still holds its work, so the next turn resumes it."""
+    from yuki_conductor.harness import process
+
+    output = _stream(
+        {"type": "system", "subtype": "init", "model": "claude-opus-5", "session_id": "new-s"},
+        {"type": "assistant", "message": {"content": [{"type": "text", "text": "working"}]}},
+    )
+    mock_proc = _mock_popen(stdout=output, returncode=-15)
+    with (
+        patch("subprocess.Popen", return_value=mock_proc),
+        patch.object(process, "was_cancelled", return_value=True),
+    ):
+        result = run_agent(CLAUDE, "go", conversation_key="conv")
+    assert result.cancelled
+    assert result.session_id == "new-s"
+
+
+def test_failed_first_turn_keeps_its_session():
+    output = _stream(
+        {"type": "system", "subtype": "init", "model": "claude-opus-5", "session_id": "new-s"},
+    )
+    with patch("subprocess.Popen", return_value=_mock_popen(stdout=output, returncode=1)):
+        result = run_agent(CLAUDE, "go")
+    assert result.is_error
+    assert result.session_id == "new-s"
+
+
 def test_result_names_the_canonical_model():
     """modelUsage is keyed by what was asked for; canonicalModel is what answered."""
     output = _stream(_result_record("ok", "s1", modelUsage={
