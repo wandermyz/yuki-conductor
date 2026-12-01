@@ -42,6 +42,9 @@
 .tasks-view .task-board-pane {
   flex: 1;
   min-width: 0;
+  /* A phone stacks the app in a column: without this the pane grows to its
+     content and the board never gets to scroll. */
+  min-height: 0;
   display: flex;
   flex-direction: column;
 }
