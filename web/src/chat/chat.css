@@ -697,13 +697,23 @@
   border-collapse: collapse;
   margin: 6px 0;
   font-size: 0.95em;
+  /* Too wide for the bubble: scroll sideways rather than crush columns. */
+  display: block;
+  max-width: 100%;
+  overflow-x: auto;
 }
 
+/* `.bubble` wraps with overflow-wrap: anywhere, which makes every cell's
+   min-content width one character, so the table layout crushes short
+   columns into a letter per line. break-word only breaks a word that
+   overflows, so a column is never narrower than its longest word. */
 .bubble-text.markdown th,
 .bubble-text.markdown td {
   border: 1px solid currentColor;
   padding: 4px 8px;
   opacity: 0.95;
+  overflow-wrap: break-word;
+  word-break: normal;
 }
 
 .bubble-text.markdown hr {

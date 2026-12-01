@@ -1026,6 +1026,8 @@ a.pr-marker:hover {
 .task-form-preview .markdown td {
   border: 1px solid var(--border);
   padding: 4px 10px;
+  overflow-wrap: break-word;
+  word-break: normal;
 }
 
 .task-timeline .markdown pre {
