@@ -75,6 +75,17 @@ def busy(key: str) -> bool:
     return _turn_lock(key).locked()
 
 
+# Conversations whose last turn the user stopped. A killed run's session ends
+# wherever it was cut off, with no sign of why; the next turn says so, as an
+# interactive Claude Code session does. Memory only: a restart forgets it.
+_interrupted: set[str] = set()
+
+INTERRUPTED_NOTE = (
+    "[The user stopped your previous turn before it finished. Anything it was "
+    "doing may be incomplete.]\n\n"
+)
+
+
 def split_response(text: str) -> tuple[str, list[Attachment]]:
     """Pull <attachment>path</attachment> tags out of Claude's reply.
 
@@ -197,6 +208,9 @@ def run_claimed(platform: MessagingPlatform, msg: IncomingMessage) -> RunResult:
             platform.send(msg.conversation_key, OutgoingMessage(text=str(exc)))
         return RunResult(text=str(exc), session_id=session_id, is_error=True)
     prompt = _build_prompt(msg.text, msg.attachments)
+    if session_id and msg.conversation_key in _interrupted:
+        prompt = INTERRUPTED_NOTE + prompt
+    _interrupted.discard(msg.conversation_key)
     # Native to the conversation's harness; None: the harness's default.
     model = msg.model
     logger.info(
@@ -231,6 +245,9 @@ def run_claimed(platform: MessagingPlatform, msg: IncomingMessage) -> RunResult:
         harness, msg.conversation_key,
         result.input_tokens, result.output_tokens, result.cost_usd,
     )
+
+    if result.cancelled and result.session_id:
+        _interrupted.add(msg.conversation_key)
 
     if result.session_id:
         platform.set_session_id(

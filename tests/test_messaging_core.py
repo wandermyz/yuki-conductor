@@ -270,3 +270,31 @@ def test_model_reaches_every_harness(monkeypatch):
     finally:
         harness_pkg.HARNESSES.clear()
         harness_pkg.HARNESSES.update(saved)
+
+
+def test_a_stopped_turn_is_resumed_and_named_in_the_next_prompt():
+    """Stopping a first turn keeps its session, and the next turn is told it was cut off."""
+    from yuki_conductor.messaging.conversation import INTERRUPTED_NOTE
+
+    platform = StubPlatform()
+
+    def msg(mid: str, text: str, start: bool) -> IncomingMessage:
+        return IncomingMessage(
+            platform="web", conversation_key="conv-stop", message_id=mid,
+            text=text, is_thread_start=start,
+        )
+
+    stopped = RunResult(text="(stopped by user)", session_id="s-1", cancelled=True)
+    with patch("yuki_conductor.messaging.conversation.run_agent", return_value=stopped):
+        handle_incoming_message(platform, msg("m1", "build it", True))
+    assert platform.sessions["conv-stop"] == "s-1"
+
+    ok = RunResult(text="done", session_id="s-1")
+    with patch("yuki_conductor.messaging.conversation.run_agent", return_value=ok) as run:
+        handle_incoming_message(platform, msg("m2", "actually, do this", False))
+        handle_incoming_message(platform, msg("m3", "and then", False))
+
+    first, second = run.call_args_list
+    assert first.kwargs["session_id"] == "s-1"
+    assert first.args[1] == INTERRUPTED_NOTE + "actually, do this"
+    assert second.args[1] == "and then"  # only the turn right after the stop

@@ -295,6 +295,11 @@ def _run_agent(
         if conversation_key:
             unregister_process(conversation_key)
 
+    # The session the run actually opened. A first turn stopped, timed out or
+    # failed midway never writes its final record, but its session holds the
+    # work so far; dropping it would make the next turn start from nothing.
+    session_id = parser.session_id or session_id
+
     if timed_out:
         return RunResult(
             text=(
