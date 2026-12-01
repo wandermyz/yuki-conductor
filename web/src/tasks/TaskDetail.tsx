@@ -327,12 +327,14 @@ export default function TaskDetail({
   };
 
 
+  // Waiting on its dependencies (never picked up), not on its heartbeat.
+  const waitsOnDependencies = task.status === "waiting" && task.started_at === null;
   const composerHint =
     task.status === "in_progress"
       ? "The agent is working. Your comment will reach it when this turn ends."
       : task.status === "done"
         ? "This task is done. Comments are kept but won't reopen it; use Reopen for that."
-        : task.status === "todo" || task.status === "draft"
+        : task.status === "todo" || task.status === "draft" || waitsOnDependencies
           ? "Your comment will be included when the task is picked up."
           : "Commenting puts the task back in the queue.";
 
@@ -366,7 +368,17 @@ export default function TaskDetail({
           {(task.status === "todo" || task.status === "in_progress") && (
             <button onClick={() => act(() => cancelTask(task.id))}>Cancel</button>
           )}
-          {(task.status === "needs_input" || task.status === "ready_for_review") && (
+          {task.status === "waiting" && (
+            <button
+              title="Stop waiting; it moves to Needs Input"
+              onClick={() => act(() => cancelTask(task.id))}
+            >
+              Stop waiting
+            </button>
+          )}
+          {(task.status === "waiting" ||
+            task.status === "needs_input" ||
+            task.status === "ready_for_review") && (
             <button onClick={() => act(() => markTaskDone(task.id))}>Mark done</button>
           )}
           <div className="menu-anchor">
@@ -470,10 +482,17 @@ export default function TaskDetail({
             ))}
           </div>
         )}
-        {task.blocked_by.length > 0 && (task.status === "todo" || task.status === "draft") && (
+        {task.blocked_by.length > 0 &&
+          (task.status === "todo" || task.status === "draft" || task.status === "waiting") && (
           <p className="task-note">
             ⏳ Starts once {task.blocked_by.map((id) => `#${id}`).join(", ")}{" "}
             {task.blocked_by.length === 1 ? "is" : "are"} done.
+          </p>
+        )}
+        {task.status === "waiting" && !waitsOnDependencies && (
+          <p className="task-note">
+            🕒 Waiting on its heartbeat: each tick checks back, and the task moves on when
+            there's news.
           </p>
         )}
         {!task.harness_enabled && task.status === "todo" && (

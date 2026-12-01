@@ -19,11 +19,16 @@ from yuki_conductor.task_store import (
     NEEDS_INPUT,
     READY_FOR_REVIEW,
     TODO,
+    WAITING,
     Task,
     TaskComment,
 )
 from yuki_conductor.taskboard import live, notify, runner, sparse
-from yuki_conductor.taskboard.transitions import InvalidTransition, transition
+from yuki_conductor.taskboard.transitions import (
+    InvalidTransition,
+    settle_dependencies,
+    transition,
+)
 
 PR_URL_RE = re.compile(r"^https://github\.com/[\w.-]+/[\w.-]+/pull/\d+/?$")
 
@@ -146,7 +151,8 @@ def create(
     sparse_preset: str | None | object = PROJECT_DEFAULT,
 ) -> Task:
     """`draft`: save it without queueing it; `queue` sends it to To Do later.
-    `depends_on`: tasks that must be Done before this one is picked up.
+    `depends_on`: tasks that must be Done before this one is picked up; while
+    any isn't, it waits in Waiting.
     `sparse_preset`: a preset name of the project, None for a full checkout."""
     harness = harness or default_harness()
     title = _check_title(title, body)
@@ -181,25 +187,31 @@ def create(
         depends_on=depends_on,
         **checkout,
     )
+    settle_dependencies()
     _changed(task.id)
-    return task
+    return get(task.id)
 
 
 def queue(task_id: int) -> Task:
-    """Send a draft to the end of the To Do queue, where it can be picked up."""
+    """Send a draft to the end of the To Do queue, where it can be picked up,
+    or to Waiting while its dependencies hold it back."""
     if get(task_id).status != DRAFT:
         raise BoardError(409, "Only a draft can be queued")
     try:
-        return transition(task_id, TODO, reason="queued")
+        transition(task_id, TODO, reason="queued")
     except InvalidTransition as exc:
         raise BoardError(409, str(exc)) from exc
+    settle_dependencies()
+    return get(task_id)
 
 
 def edit(task_id: int, **fields) -> Task:
     """Change a task nobody has picked up yet."""
     task = get(task_id)
     if not task.editable:
-        raise BoardError(409, "Only a draft or a To Do task that was never picked up can be edited")
+        raise BoardError(
+            409, "Only a draft, To Do or Waiting task that was never picked up can be edited"
+        )
     if "title" in fields:
         fields["title"] = _check_title(fields["title"], fields.get("body", task.body))
     if "project" in fields:
@@ -225,6 +237,8 @@ def edit(task_id: int, **fields) -> Task:
         fields.update(sparse_preset=None, sparse_paths=[])
     if fields and not taskboard.store.edit_if_untouched(task_id, **fields):
         raise BoardError(409, "The task was picked up before the edit could be saved")
+    if "depends_on" in fields:
+        settle_dependencies()
     _changed(task_id)
     return get(task_id)
 
@@ -240,7 +254,9 @@ def add_comment(
 ) -> TaskComment:
     """Post a comment. A user comment sends a waiting task back to the queue.
 
-    Needs Input and Ready for Review go straight back to To Do. In Progress
+    Waiting, Needs Input and Ready for Review go straight back to To Do; one
+    its dependencies still hold back then returns to Waiting, with the comment
+    kept for its first turn. In Progress
     keeps it for when the turn ends; To Do (or a draft) delivers it at pickup. Done tasks
     stay done. `notify_user` also pings the user with it, as a push does.
     """
@@ -260,11 +276,12 @@ def add_comment(
     # re-checks for comments after its own move, so between the two of us
     # one always sees the other and the comment is never stranded.
     task = get(task_id)
-    if author == "user" and task.status in (NEEDS_INPUT, READY_FOR_REVIEW):
+    if author == "user" and task.status in (WAITING, NEEDS_INPUT, READY_FOR_REVIEW):
         try:
             transition(task_id, TODO, reason="new comment")
         except InvalidTransition:
             pass  # it moved on meanwhile; the comment is still undelivered
+        settle_dependencies()
     _changed(task_id)
     if notify_user:
         notify.on_comment(task, comment)
@@ -337,10 +354,10 @@ def refresh_pr(task_id: int) -> Task:
 
 
 def cancel(task_id: int) -> Task:
-    """Take a task off the queue, or stop its running turn. Either way it
-    ends up in Needs Input, waiting for the user's next comment."""
+    """Take a task off the queue or out of Waiting, or stop its running turn.
+    Either way it ends up in Needs Input, waiting for the user's next comment."""
     task = get(task_id)
-    if task.status == TODO:
+    if task.status in (TODO, WAITING):
         try:
             return transition(task_id, NEEDS_INPUT, reason="cancelled")
         except InvalidTransition:
@@ -350,7 +367,7 @@ def cancel(task_id: int) -> Task:
         # request before starting it.
         runner.request_cancel(task_id)
         return task
-    raise BoardError(409, "Only a To Do or In Progress task can be cancelled")
+    raise BoardError(409, "Only a To Do, Waiting or In Progress task can be cancelled")
 
 
 def mark_done(task_id: int) -> Task:
@@ -362,9 +379,10 @@ def mark_done(task_id: int) -> Task:
         task = taskboard.store.update_fields(task_id, done_requested=True)
         _changed(task_id)
         return task
-    if task.status not in (NEEDS_INPUT, READY_FOR_REVIEW):
+    if task.status not in (WAITING, NEEDS_INPUT, READY_FOR_REVIEW):
         raise BoardError(
-            409, "Only an In Progress, Needs Input or Ready for Review task can be marked done"
+            409,
+            "Only an In Progress, Waiting, Needs Input or Ready for Review task can be marked done",
         )
     try:
         return transition(task_id, DONE, reason="marked done")
@@ -418,6 +436,7 @@ def archive(task_id: int) -> None:
     """Remove the task's worktree and branches, then hide it from the board.
 
     A running task must be cancelled first; a queued one is cancelled here.
+    A Waiting one is archived as it is.
     If the cleanup fails the task isn't archived, and the error is shown on
     it like a Done task's.
     """
@@ -439,6 +458,7 @@ def archive(task_id: int) -> None:
         raise BoardError(409, "The task changed while it was being archived; try again")
     taskboard.store.add_comment(task_id, "system", "Archived")
     heartbeat.target_gone(TASK, str(task_id))
+    settle_dependencies()  # an archived dependency holds nothing back
     _changed(task_id)
 
 

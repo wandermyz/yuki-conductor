@@ -1,6 +1,7 @@
 """Tell the user when a task needs them.
 
-Only transitions flagged `notify` (Needs Input, Ready for Review) and comments
+Only transitions flagged `notify` (Needs Input, Ready for Review; never
+Waiting, which needs nothing from the user) and comments
 posted with `notify` (an agent's `yuki-conductor send` mid-turn) ping the
 user, as a browser push only: Slack is kept for replies to Slack threads, cron
 results and restarts. The push is best effort and says only what happened to

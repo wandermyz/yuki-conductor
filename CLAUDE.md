@@ -419,7 +419,11 @@ A queue of agent tasks the daemon works through on its own: the Tasks tab
 PRD and implementation plan are `docs/plans/2026-10-18-taskboard*.md`.
 
 - **States**: (Draft →) To Do → In Progress → Needs Input / Ready for Review → Done
-  (`task_store.STATUSES`). `taskboard/transitions.py` is the only code that
+  (`task_store.STATUSES`), plus **Waiting**: no turn running, the task waits
+  on its dependencies (never picked up: `Task.waits_on_dependencies`, i.e.
+  `started_at` is NULL) or on an active heartbeat (it has run). Waiting →
+  In Progress is only a heartbeat claim, never for a dependency wait; Waiting
+  → To Do, Needs Input (cancel, "Stop waiting"), Done. `taskboard/transitions.py` is the only code that
   changes a status; it enforces the allowed moves, writes compare-and-set
   (a move that loses a race raises `InvalidTransition`), leaves a system
   comment, and calls listeners. Side effects subscribe as listeners in
@@ -449,16 +453,21 @@ PRD and implementation plan are `docs/plans/2026-10-18-taskboard*.md`.
   (an archived dependency stops counting); the API serves it as
   `blocked_by`, and the detail as `dependencies` / `dependents`.
   `actions._check_dependencies` rejects unknown ids, self and cycles.
-  Editable like any field while the task is editable. The Tasks list shows
-  To Do in pickup order (`pickupOrder` in `TasksView.tsx`): in dependency
-  waves (free now, then blocked only by started tasks, then by wave 0, …),
-  by `sort_order` within a wave, not by `sort_order` alone.
+  Editable like any field while the task is editable (Draft, To Do or a
+  dependency Waiting). A held-back task sits in Waiting, not To Do:
+  `transitions.settle_dependencies()` moves blocked To Do tasks to Waiting
+  and freed never-started Waiting tasks back to To Do (keeping their
+  `sort_order`). `actions` call it after create, queue, a `depends_on` edit,
+  a comment and archive; the harvester runs it at the top of every tick
+  (paused or not), which catches a dependency going Done (its transition
+  wakes the harvester), archives and restarts. The harvester still skips
+  blocked To Do tasks as a safety net. The board shows To Do in `sort_order`.
 - **Harvester** (`harvester.py`): picks To Do tasks in `sort_order`, per
   harness up to `TASKBOARD_CONCURRENCY` (`.env`, e.g. `claude-code:10,pi:1`;
   defaults 10 / 1 / 1 for anything else), unless paused (`taskboard_state`
   table, survives restarts; pausing never stops a running turn). On startup
   it moves every In Progress task back to the top of To Do; its session is
-  kept, so the next pickup resumes it.
+  kept, so the next pickup resumes it. Waiting tasks are left alone.
 - **A turn** (`runner.py`): a worktree task runs in
   `<repo>/.claude/worktrees/task-<id>` on `task/<id>-<slug>` from the
   remote's default branch (`worktree.py`, one git writer per repo); others
@@ -467,10 +476,13 @@ PRD and implementation plan are `docs/plans/2026-10-18-taskboard*.md`.
   starts fresh with the whole timeline (`prompts.py`). The reply becomes an
   agent comment. Where the task goes next, first match wins: new user
   comment during the turn → To Do; cancelled → Needs Input; failed → Needs
-  Input; agent ran `task ask` → Needs Input; agent ran `task done` → Done; else
-  Ready for Review.
-- **Comments** requeue: a user comment on Needs Input / Ready for Review sends
-  the task to the end of To Do; on In Progress it waits for the turn's end;
+  Input; agent ran `task ask` → Needs Input; agent ran `task done` → Done; a
+  PR registered → Ready for Review; an active (unpaused) heartbeat → Waiting,
+  no notification; else Ready for Review.
+- **Comments** requeue: a user comment on Waiting / Needs Input / Ready for
+  Review sends the task to the end of To Do (a task its dependencies still
+  hold back then goes straight back to Waiting, the comment kept undelivered
+  for its first turn); on In Progress it waits for the turn's end;
   Done never reopens on a comment; only Reopen does. Comments are stored before the status is read, and the
   runner re-checks after its own move, so one racing the end of a turn is
   never stranded. `delivered` marks what the agent has been sent.
@@ -517,19 +529,22 @@ PRD and implementation plan are `docs/plans/2026-10-18-taskboard*.md`.
   (deleting it would close the PR); what it kept is noted on the timeline,
   failures go to `cleanup_error` with a retry button.
 - **Notifications** (`notify.py`): only moves flagged `notify` (into Needs
-  Input or Ready for Review, including failed runs) and comments posted with
+  Input or Ready for Review, including failed runs; never Waiting) and comments posted with
   `notify` (an agent's `yuki-conductor send`) — a web push targeting
   `#tasks/<id>`. Never Slack: Slack only carries replies to Slack-started
   conversations, cron results and the daemon restart message.
 - **Live steps** go through the same `ConnectionManager` as chat, keyed
   `task:<id>`; Chat ignores those keys. `live.py` is the only link from the
   board to the web layer.
-- **Board** (`TasksView.tsx`): a Kanban, one column per status (Draft, To
-  Do, In Progress, Needs Input, Review, Done); a phone shows one column,
-  picked from a dropdown, or Active (the default): every column but Done,
-  stacked with Needs Input first. Cards never move across columns by hand, only
-  Draft and To Do reorder by drag (`PUT /api/tasks/order`, all ids in one of
-  those two statuses). The open task is a resizable pane on the right. A card
+- **Board** (`TasksView.tsx`): a Kanban of four columns, each grouping
+  statuses (`COLUMNS`): Draft; Queued (To Do, Waiting, In Progress); Review
+  (Needs Input, Ready for Review); Done. A multi-status column shows a
+  section per non-empty status, in that order, with a small heading (label +
+  count). A phone shows one column, picked from a dropdown, or Active (the
+  default): Review, then Queued, then Draft, stacked. Cards never move across
+  sections by hand, only the Draft and To Do sections reorder by drag
+  (`PUT /api/tasks/order`, all ids in one of those two statuses). A Waiting
+  card says why: its heartbeat chip, or "waits for #N". The open task is a resizable pane on the right. A card
   shows the task's latest picture: `/api/tasks` serves `thumbnail_url`
   (`routes.thumbnails`: the newest comment with an image attachment or a
   Markdown image, else the description).
@@ -539,7 +554,8 @@ PRD and implementation plan are `docs/plans/2026-10-18-taskboard*.md`.
   `tasks.archived_at`, like an archived conversation: the row stays, but the
   task drops out of every list, `list_status` (so neither the harvester nor
   the PR watcher sees it), its parent's follow-ups, and `actions.get` 404s
-  it. In Progress must be cancelled first; To Do is cancelled on the way.
+  it. In Progress must be cancelled first; To Do is cancelled on the way;
+  Waiting is archived as it is.
   The worktree and branches are cleaned up (`cleanup.run`) *before* the
   archive, and a failed cleanup fails the archive with `cleanup_error` set
   ("Retry archive" in the UI). The final write is compare-and-set on the
@@ -578,12 +594,16 @@ runs a fresh session each time. Design: `docs/plans/2026-11-10-heartbeat.md`.
   `<notify>` is delivered, as a push tagged `HEARTBEAT_MARKER`.
 - **Task ticks** go through the **harvester** (`Harvester._heartbeats`, after
   the To Do queue), so concurrency limits and the board pause apply. Only
+  Waiting (on a heartbeat, never on dependencies: `heartbeat_claimable`) /
   Needs Input / Ready for Review tasks are claimed, by the quiet
   `transitions.claim_heartbeat`, which records `tasks.heartbeat_return_status`
   (cleared by any other status write). The runner uses `prompts.heartbeat`;
-  `resolve_outcome` is unchanged up to `task ask`/`task done`, then `<notify>`
-  → Ready for Review (notified), else a `quiet` transition back to the return
-  status with no comment. `recover()` returns an interrupted tick to its
+  `resolve_outcome` is unchanged up to `task ask`/`task done`, then a PR
+  registered during the tick or `<notify>` → Ready for Review (notified),
+  else a `quiet` transition back to the return status with no comment. An
+  ordinary turn that ends with an active heartbeat and no PR goes to Waiting,
+  so a quiet tick returns it there; stopping, pausing or expiring the heartbeat moves
+  a Waiting task to Needs Input (notified), so it never waits on nothing. `recover()` returns an interrupted tick to its
   return status instead of To Do. An ordinary turn's end postpones the next
   tick (`heartbeat.on_task_transition`), which also deletes the heartbeat on
   Done. Archive deletes it too; reopening doesn't bring it back.

@@ -14,8 +14,11 @@ description: >
 The taskboard is a queue of agent tasks. yuki-conductor picks each one up as
 its harness has capacity, runs an agent on it in the task's project (often in
 its own git worktree), and moves it through **To Do → In Progress → Needs
-Input / Ready for Review → Done**. The user follows along in the web UI's
-Tasks tab and gets a notification when a task needs them.
+Input / Ready for Review → Done**. A task can also sit in **Waiting**: before
+its first turn while the tasks it depends on aren't Done yet, or between turns
+while a heartbeat watches something for it. The user follows along in the web
+UI's Tasks tab and gets a notification when a task needs them (never for
+Waiting).
 
 Every command talks to the daemon's HTTP API, so the daemon must be running.
 Inside a task run, `YUKI_TASK_ID` is set and every command defaults to your own
@@ -83,6 +86,17 @@ you opened a PR (merging that finishes the task), when you've asked a
 question, or when the user would want to check the result first; a user
 comment during the turn also overrides it.
 
+## Waiting on a heartbeat
+
+If your task has an active heartbeat (see `yuki-conductor-heartbeat`) and you
+end a turn without `task ask`, `task done` or a registered PR, the task goes
+to **Waiting** quietly instead of Ready for Review: nothing needs the user
+yet. Each heartbeat tick wakes you there; a tick that finds nothing leaves it
+in Waiting, a `<notify>` or a newly registered PR moves it to Ready for
+Review. If the heartbeat is stopped, paused or expires, the task goes to Needs
+Input.
+A user comment sends it back to To Do, like any waiting task.
+
 ## Registering a pull request
 
 After opening a PR, register it:
@@ -91,8 +105,8 @@ After opening a PR, register it:
 yuki-conductor task pr https://github.com/owner/repo/pull/123
 ```
 
-The task then goes to Ready for Review when your turn ends, and the board
-watches the PR:
+The task then goes to Ready for Review when your turn ends (even at the end
+of a heartbeat tick that didn't `<notify>`), and the board watches the PR:
 - New review comments come back to you as a new turn.
 - A merge (or close) finishes the task and cleans up its worktree.
 
@@ -141,9 +155,10 @@ yuki-conductor task create --project my-app --title "Add rate limiting" --worktr
 - `--draft` saves the task without queueing it: no agent picks it up until
   the user (or `yuki-conductor task queue <id>`) queues it. Use it when the
   user wants to write a task now and start it later.
-- `--depends-on ID` (repeatable) holds the task in To Do until each of those
-  tasks is Done, e.g. to chain "implement" → "write the migration guide".
-  Only its first pickup waits; an archived dependency stops counting.
+- `--depends-on ID` (repeatable) keeps the task in Waiting until each of
+  those tasks is Done, then moves it to To Do, e.g. to chain "implement" →
+  "write the migration guide". Only its first pickup waits; an archived
+  dependency stops counting.
 
 A task created from inside a task is linked to it as a follow-up. That link is
 informational only: the new task runs on its own, and nothing waits for it
