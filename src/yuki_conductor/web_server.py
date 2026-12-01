@@ -643,6 +643,34 @@ def create_api() -> FastAPI:
         )
         return _conv_to_dict(conv)
 
+    @api.post("/api/tasks/{task_id}/conversation", status_code=201)
+    def start_task_conversation(task_id: int):
+        """A web conversation set up like the task's runs: same project,
+        harness, model, Wait for MCP and Skip Permissions. It starts empty;
+        the browser prefills the first message."""
+        from yuki_conductor.taskboard import actions
+        from yuki_conductor.taskboard.actions import BoardError
+
+        try:
+            task = actions.get(task_id)
+        except BoardError as exc:
+            raise HTTPException(status_code=exc.status, detail=str(exc)) from None
+        if task.harness not in HARNESSES:
+            raise HTTPException(
+                status_code=400,
+                detail=f"Harness {task.harness!r} isn't enabled on this machine",
+            )
+        conv = conv_store.create_conversation(
+            platform="web", project=task.project, harness=task.harness
+        )
+        if task.model:
+            conv_store.set_model(conv.id, task.model)
+        if task.wait_for_mcp:
+            conv_store.set_wait_for_mcp(conv.id, True)
+        if task.skip_permissions:
+            conv_store.set_skip_permissions(conv.id, True)
+        return _conv_to_dict(conv_store.get_conversation(conv.id))
+
     @api.get("/api/conversations/{conv_id}")
     def get_conversation(conv_id: str):
         conv = conv_store.get_conversation(conv_id)

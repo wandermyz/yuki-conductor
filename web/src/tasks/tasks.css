@@ -1307,3 +1307,37 @@ a.pr-marker:hover {
     max-width: 100%;
   }
 }
+
+/* The detail bar's "⋯" menu: Start a Conversation, Session ID, Reopen, Archive. */
+.tasks-view .task-actions button.task-more {
+  font-size: 16px;
+  line-height: 1;
+  padding: 4px 10px;
+}
+
+.tasks-view .task-menu {
+  margin-top: 4px;
+  min-width: 190px;
+}
+
+/* Undo the board's bordered buttons: these are plain rows, as in the chat menu. */
+.tasks-view .task-actions .task-menu .conv-menu-item {
+  font-size: 13px;
+  padding: 8px 14px;
+  min-height: 0;
+  border: none;
+  border-radius: 0;
+  white-space: nowrap;
+}
+
+.tasks-view .task-actions .task-menu .conv-menu-item:hover:not(:disabled) {
+  background: var(--accent-bg);
+}
+
+.tasks-view .task-actions .task-menu .conv-menu-item-danger {
+  color: #e03131;
+}
+
+.tasks-view .task-actions .task-menu .conv-menu-item-danger:hover:not(:disabled) {
+  background: rgba(224, 49, 49, 0.1);
+}
