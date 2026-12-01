@@ -46,20 +46,37 @@ import { loadDraft } from "./draft";
 import TaskForm from "./TaskForm";
 import "./tasks.css";
 
-type Filter = "active" | TaskStatus;
-
-const FILTERS: { key: Filter; label: string }[] = [
-  { key: "active", label: "Active" },
-  { key: "needs_input", label: "Needs Input" },
-  { key: "ready_for_review", label: "Review" },
-  { key: "in_progress", label: "In Progress" },
-  { key: "todo", label: "To Do" },
-  { key: "draft", label: "Drafts" },
-  { key: "done", label: "Done" },
+/** The board's columns, left to right: the way a task moves. */
+const COLUMNS: { status: TaskStatus; label: string }[] = [
+  { status: "draft", label: "Draft" },
+  { status: "todo", label: "To Do" },
+  { status: "in_progress", label: "In Progress" },
+  { status: "needs_input", label: "Needs Input" },
+  { status: "ready_for_review", label: "Review" },
+  { status: "done", label: "Done" },
 ];
 
-/** The order statuses are grouped in: what needs the user first. */
-const STATUS_ORDER: TaskStatus[] = ["needs_input", "ready_for_review", "in_progress", "todo", "draft", "done"];
+/** Columns whose order is the user's, dragged to reorder. Everything else
+ *  moves only as the agent works, so nothing crosses columns by hand. */
+const SORTABLE: ReadonlySet<TaskStatus> = new Set(["draft", "todo"]);
+
+/** What a phone shows: one column, or "active" (the default), every column
+ *  but Done, stacked in the order things need the user (see tasks.css). */
+type MobileView = TaskStatus | "active";
+const MOBILE_COLUMN_KEY = "tasks-mobile-column";
+
+const MOBILE_QUERY = "(max-width: 640px)";
+
+function useIsMobile(): boolean {
+  const [mobile, setMobile] = useState(() => window.matchMedia(MOBILE_QUERY).matches);
+  useEffect(() => {
+    const mq = window.matchMedia(MOBILE_QUERY);
+    const onChange = () => setMobile(mq.matches);
+    mq.addEventListener("change", onChange);
+    return () => mq.removeEventListener("change", onChange);
+  }, []);
+  return mobile;
+}
 
 /**
  * To Do in the order the harvester will pick it up. Tasks run in parallel, so
@@ -89,18 +106,23 @@ function pickupOrder(todo: Task[]): Task[] {
   );
 }
 
-function sortForDisplay(tasks: Task[]): Task[] {
-  const todo = pickupOrder(tasks.filter((t) => t.status === "todo"));
-  const rank = new Map(todo.map((t, i) => [t.id, i]));
-  return [...tasks].sort((a, b) => {
-    const s = STATUS_ORDER.indexOf(a.status) - STATUS_ORDER.indexOf(b.status);
-    if (s !== 0) return s;
-    if (a.status === "todo") return rank.get(a.id)! - rank.get(b.id)!;
-    return b.updated_at - a.updated_at;
-  });
+/** Each column's cards: To Do in pickup order, Draft in the user's order,
+ *  the rest most recently changed first. */
+function byColumn(tasks: Task[]): Record<TaskStatus, Task[]> {
+  const cols = Object.fromEntries(COLUMNS.map((c) => [c.status, [] as Task[]])) as Record<
+    TaskStatus,
+    Task[]
+  >;
+  for (const t of tasks) cols[t.status].push(t);
+  cols.todo = pickupOrder(cols.todo);
+  cols.draft.sort((a, b) => a.sort_order - b.sort_order || a.id - b.id);
+  for (const s of ["in_progress", "needs_input", "ready_for_review", "done"] as const) {
+    cols[s].sort((a, b) => b.updated_at - a.updated_at);
+  }
+  return cols;
 }
 
-function TaskRow({
+function TaskCard({
   task,
   active,
   draggable,
@@ -119,43 +141,124 @@ function TaskRow({
     <li
       ref={setNodeRef}
       style={{ transform: CSS.Transform.toString(transform), transition }}
-      className={`task-row ${active ? "active" : ""} ${isDragging ? "dragging" : ""}`}
+      className={`task-card ${active ? "active" : ""} ${isDragging ? "dragging" : ""}`}
       onClick={onOpen}
     >
-      {draggable && (
-        <span
-          className="task-drag"
-          title="Drag to reorder"
-          onClick={(e) => e.stopPropagation()}
-          {...attributes}
-          {...listeners}
-        >
-          ⋮⋮
-        </span>
+      {task.thumbnail_url && (
+        <img className="task-card-thumb" src={task.thumbnail_url} alt="" loading="lazy" draggable={false} />
       )}
-      <div className="task-row-main">
+      <div className="task-card-top">
         <span className="task-row-title">
           <span className="task-id">#{task.id}</span> {task.title}
         </span>
-        <span className="task-row-meta">
-          <StatusBadge status={task.status} />
-          <HarnessIcon name={task.harness} />
-          <span>{task.project}</span>
-          {task.pr_url && <PrMarker url={task.pr_url} state={task.pr_state} />}
-          {task.heartbeat && <HeartbeatMark hb={task.heartbeat} />}
-          {task.comment_count ? <span>💬 {task.comment_count}</span> : null}
-          {task.blocked_by.length > 0 && (
-            <span className="task-row-blocked" title="Starts once these tasks are Done">
-              ⏳ {task.blocked_by.map((id) => `#${id}`).join(", ")}
-            </span>
-          )}
-          <span className="task-row-time">{formatWhen(task.updated_at)}</span>
-        </span>
-        {!task.harness_enabled && task.status === "todo" && (
-          <span className="task-row-warning">{task.harness} not enabled here</span>
+        {draggable && (
+          <span
+            className="task-drag"
+            title="Drag to reorder"
+            onClick={(e) => e.stopPropagation()}
+            {...attributes}
+            {...listeners}
+          >
+            ⋮⋮
+          </span>
         )}
       </div>
+      <span className="task-row-meta">
+        <HarnessIcon name={task.harness} />
+        <span className="task-card-project">{task.project}</span>
+        {task.pr_url && <PrMarker url={task.pr_url} state={task.pr_state} />}
+        {task.heartbeat && <HeartbeatMark hb={task.heartbeat} />}
+        {task.comment_count ? <span>💬 {task.comment_count}</span> : null}
+        {task.blocked_by.length > 0 && (
+          <span className="task-row-blocked" title="Starts once these tasks are Done">
+            ⏳ {task.blocked_by.map((id) => `#${id}`).join(", ")}
+          </span>
+        )}
+        <span className="task-row-time">{formatWhen(task.updated_at)}</span>
+      </span>
+      {!task.harness_enabled && task.status === "todo" && (
+        <span className="task-row-warning">{task.harness} not enabled here</span>
+      )}
     </li>
+  );
+}
+
+/** One column. Draft and To Do are each a sortable list of their own, so a
+ *  card can be reordered but never dropped into another column. */
+function BoardColumn({
+  status,
+  label,
+  tasks,
+  selectedId,
+  onOpen,
+  onReorder,
+  onDragging,
+  footer,
+}: {
+  status: TaskStatus;
+  label: string;
+  tasks: Task[];
+  selectedId: number | null;
+  onOpen: (id: number) => void;
+  onReorder: (ids: number[]) => void;
+  onDragging: (on: boolean) => void;
+  footer?: React.ReactNode;
+}) {
+  const sortable = SORTABLE.has(status) && tasks.length > 1;
+  const ids = tasks.map((t) => t.id);
+  const sensors = useSensors(
+    useSensor(PointerSensor, { activationConstraint: { distance: 6 } }),
+    useSensor(TouchSensor, { activationConstraint: { delay: 150, tolerance: 8 } }),
+    useSensor(KeyboardSensor, { coordinateGetter: sortableKeyboardCoordinates }),
+  );
+  const onDragEnd = ({ active, over }: DragEndEvent) => {
+    onDragging(false);
+    if (!over || active.id === over.id) return;
+    onReorder(arrayMove(ids, ids.indexOf(Number(active.id)), ids.indexOf(Number(over.id))));
+  };
+  const cards = (
+    <ul className="task-column-cards">
+      {tasks.map((t) => (
+        <TaskCard
+          key={t.id}
+          task={t}
+          active={t.id === selectedId}
+          draggable={sortable}
+          onOpen={() => onOpen(t.id)}
+        />
+      ))}
+    </ul>
+  );
+  return (
+    <section
+      className={`task-column column-${status} ${tasks.length === 0 ? "empty" : ""}`}
+      aria-label={label}
+    >
+      <header className="task-column-header">
+        <span className={`task-column-dot status-${status}`} aria-hidden="true" />
+        <h3>{label}</h3>
+        <span className="task-filter-count">{tasks.length}</span>
+      </header>
+      <div className="task-column-body">
+        {sortable ? (
+          <DndContext
+            sensors={sensors}
+            collisionDetection={closestCenter}
+            onDragStart={() => onDragging(true)}
+            onDragCancel={() => onDragging(false)}
+            onDragEnd={onDragEnd}
+          >
+            <SortableContext items={ids} strategy={verticalListSortingStrategy}>
+              {cards}
+            </SortableContext>
+          </DndContext>
+        ) : (
+          cards
+        )}
+        {tasks.length === 0 && <p className="task-column-empty">Nothing here</p>}
+        {footer}
+      </div>
+    </section>
   );
 }
 
@@ -210,9 +313,8 @@ export default function TasksView({
 }) {
   const [tasks, setTasks] = useState<Task[]>([]);
   const [loading, setLoading] = useState(true);
-  const sidebar = useSidebarWidth("tasks-sidebar-width", 400);
+  const detailWidth = useSidebarWidth("tasks-detail-width", 560, 1000);
   const [board, setBoard] = useState<BoardState | null>(null);
-  const [filter, setFilter] = useState<Filter>("active");
   const [showOld, setShowOld] = useState(false);
   const [detail, setDetail] = useState<Detail | null>(null);
   // Sidebar search: while the box has text, results replace the list.
@@ -405,45 +507,33 @@ export default function TasksView({
     onSelectId(hit.task_id);
   };
 
-  const counts = useMemo(() => {
-    const c: Record<string, number> = { active: 0 };
-    for (const t of tasks) {
-      c[t.status] = (c[t.status] ?? 0) + 1;
-      if (t.status !== "done") c.active += 1;
-    }
-    return c;
-  }, [tasks]);
-
-  const shown = useMemo(() => {
-    const filtered = tasks.filter((t) =>
-      filter === "active" ? t.status !== "done" : t.status === filter,
-    );
-    return sortForDisplay(filtered);
-  }, [tasks, filter]);
+  const columns = useMemo(() => byColumn(tasks), [tasks]);
 
   const shownDetail = detail && detail.id === selectedId ? detail : null;
 
-  const todoIds = shown.filter((t) => t.status === "todo").map((t) => t.id);
-
-  const sensors = useSensors(
-    useSensor(PointerSensor, { activationConstraint: { distance: 6 } }),
-    useSensor(TouchSensor, { activationConstraint: { delay: 150, tolerance: 8 } }),
-    useSensor(KeyboardSensor, { coordinateGetter: sortableKeyboardCoordinates }),
+  // A phone shows one column at a time, picked from a dropdown.
+  const mobile = useIsMobile();
+  const [mobileColumn, setMobileColumn] = useState<MobileView | null>(
+    () => localStorage.getItem(MOBILE_COLUMN_KEY) as MobileView | null,
   );
+  const shownColumn: MobileView =
+    mobileColumn && COLUMNS.some((c) => c.status === mobileColumn) ? mobileColumn : "active";
+  const activeCount = tasks.filter((t) => t.status !== "done").length;
+  const pickColumn = (s: MobileView) => {
+    setMobileColumn(s);
+    localStorage.setItem(MOBILE_COLUMN_KEY, s);
+  };
 
-  // Pull-to-refresh on the sidebar: the list, plus a check of the PRs. Off
-  // while a drag-to-reorder holds the touch.
+  // Pull-to-refresh on a phone's column: the board, plus a check of the PRs.
+  // Off while a drag-to-reorder holds the touch.
   const [dragging, setDragging] = useState(false);
   const { pull, refreshing, attach: pullTarget } = usePullToRefresh(
     useCallback(() => Promise.all([refreshList(), refreshPrs().catch(console.error)]), [refreshList]),
-    dragging,
+    dragging || !mobile,
   );
 
-  const onDragEnd = ({ active, over }: DragEndEvent) => {
-    setDragging(false);
-    if (!over || active.id === over.id) return;
-    const order = arrayMove(todoIds, todoIds.indexOf(Number(active.id)), todoIds.indexOf(Number(over.id)));
-    // Optimistic: renumber locally so the row doesn't jump back while saving.
+  const reorder = (order: number[]) => {
+    // Optimistic: renumber locally so the card doesn't jump back while saving.
     setTasks((cur) => {
       const slots = cur
         .filter((t) => order.includes(t.id))
@@ -466,127 +556,124 @@ export default function TasksView({
   return (
     <div
       className={`app tasks-view ${selectedId !== null ? "detail-open" : ""}`}
-      style={sidebar.style}
+      style={detailWidth.style}
     >
-      <aside className="sidebar task-sidebar" ref={pullTarget}>
-        <PullIndicator pull={pull} refreshing={refreshing} />
-        <div className="sidebar-header task-sidebar-header">
+      <section className="task-board-pane">
+        <div className="task-board-header">
           <h2>Tasks</h2>
-          <button className="primary" onClick={newTask}>
+          {board && (
+            <div className={`task-board-state ${board.paused ? "paused" : ""}`}>
+              <button className="task-pause" onClick={togglePause}>
+                {board.paused ? "▶ Resume" : "⏸ Pause"}
+              </button>
+              <span className="task-capacity">
+                {Object.keys(board.limits).map((h) => (
+                  <span key={h} title={`${h}: running / limit`}>
+                    <HarnessIcon name={h} /> {board.running[h] ?? 0}/{board.limits[h]}
+                  </span>
+                ))}
+              </span>
+            </div>
+          )}
+          <div className="task-search">
+            <input
+              type="search"
+              className="task-search-input"
+              placeholder="Search tasks"
+              aria-label="Search tasks"
+              value={query}
+              onChange={(e) => setQuery(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === "Escape") setQuery("");
+              }}
+            />
+            {query && (
+              <button
+                type="button"
+                className="task-search-clear"
+                aria-label="Clear search"
+                title="Clear search"
+                // Keep focus off the input, so the keyboard closes on mobile.
+                onMouseDown={(e) => e.preventDefault()}
+                onClick={() => {
+                  setQuery("");
+                  (document.activeElement as HTMLElement | null)?.blur();
+                }}
+              >
+                ✕
+              </button>
+            )}
+          </div>
+          <button className="primary task-new" onClick={newTask}>
             + New
           </button>
         </div>
-
-        {board && (
-          <div className={`task-board-state ${board.paused ? "paused" : ""}`}>
-            <button className="task-pause" onClick={togglePause}>
-              {board.paused ? "▶ Resume" : "⏸ Pause"}
-            </button>
-            <span className="task-capacity">
-              {Object.keys(board.limits).map((h) => (
-                <span key={h} title={`${h}: running / limit`}>
-                  <HarnessIcon name={h} /> {board.running[h] ?? 0}/{board.limits[h]}
-                </span>
-              ))}
-            </span>
-          </div>
-        )}
         {board?.paused && <div className="task-paused-banner">Paused — no new tasks will start</div>}
 
-        <div className="task-search">
-          <input
-            type="search"
-            className="task-search-input"
-            placeholder="Search tasks"
-            aria-label="Search tasks"
-            value={query}
-            onChange={(e) => setQuery(e.target.value)}
-            onKeyDown={(e) => {
-              if (e.key === "Escape") setQuery("");
-            }}
-          />
-          {query && (
-            <button
-              type="button"
-              className="task-search-clear"
-              aria-label="Clear search"
-              title="Clear search"
-              // Keep focus off the input, so the keyboard closes on mobile.
-              onMouseDown={(e) => e.preventDefault()}
-              onClick={() => {
-                setQuery("");
-                (document.activeElement as HTMLElement | null)?.blur();
-              }}
-            >
-              ✕
-            </button>
-          )}
-        </div>
-
         {q ? (
-          <SearchResults
-            hits={results?.hits ?? null}
-            loading={results?.q !== q}
-            selectedId={selectedId}
-            onPick={openHit}
-          />
+          <div className="task-search-pane">
+            <SearchResults
+              hits={results?.hits ?? null}
+              loading={results?.q !== q}
+              selectedId={selectedId}
+              onPick={openHit}
+            />
+          </div>
+        ) : loading ? (
+          <p className="placeholder task-list-empty">Loading…</p>
         ) : (
-        <>
-        <div className="task-filters" role="tablist">
-          {FILTERS.map((f) => (
-            <button
-              key={f.key}
-              role="tab"
-              aria-selected={filter === f.key}
-              className={filter === f.key ? "active" : ""}
-              onClick={() => setFilter(f.key)}
-            >
-              {f.label} <span className="task-filter-count">{counts[f.key] ?? 0}</span>
-            </button>
-          ))}
-        </div>
-
-        {loading && <p className="placeholder task-list-empty">Loading…</p>}
-        {!loading && shown.length === 0 && (
-          <p className="placeholder task-list-empty">
-            {filter === "active" ? "Nothing queued. Create a task to get an agent on it." : "No tasks here."}
-          </p>
-        )}
-
-        <DndContext
-          sensors={sensors}
-          collisionDetection={closestCenter}
-          onDragStart={() => setDragging(true)}
-          onDragCancel={() => setDragging(false)}
-          onDragEnd={onDragEnd}
-        >
-          <SortableContext items={todoIds} strategy={verticalListSortingStrategy}>
-            <ul className="task-list">
-              {shown.map((t) => (
-                <TaskRow
-                  key={t.id}
-                  task={t}
-                  active={t.id === selectedId}
-                  draggable={t.status === "todo" && todoIds.length > 1}
-                  onOpen={() => onSelectId(t.id)}
+          <>
+            <div className="task-column-picker">
+              <select
+                aria-label="Column"
+                value={shownColumn}
+                onChange={(e) => pickColumn(e.target.value as MobileView)}
+              >
+                <option value="active">Active ({activeCount})</option>
+                {COLUMNS.map((c) => (
+                  <option key={c.status} value={c.status}>
+                    {c.label} ({columns[c.status].length})
+                  </option>
+                ))}
+              </select>
+            </div>
+            <PullIndicator pull={pull} refreshing={refreshing} />
+            <div className="task-board" data-column={shownColumn} ref={pullTarget}>
+              {shownColumn === "active" && activeCount === 0 && (
+                <p className="task-board-nothing">Nothing active. Create a task to get an agent on it.</p>
+              )}
+              {COLUMNS.map((c) => (
+                <BoardColumn
+                  key={c.status}
+                  status={c.status}
+                  label={c.label}
+                  tasks={columns[c.status]}
+                  selectedId={selectedId}
+                  onOpen={onSelectId}
+                  onReorder={reorder}
+                  onDragging={setDragging}
+                  footer={
+                    c.status === "done" && (
+                      <label className="task-old-toggle">
+                        <input
+                          type="checkbox"
+                          checked={showOld}
+                          onChange={(e) => setShowOld(e.target.checked)}
+                        />
+                        Show done over 30 days ago
+                      </label>
+                    )
+                  }
                 />
               ))}
-            </ul>
-          </SortableContext>
-        </DndContext>
-
-        {filter === "done" || filter === "active" ? (
-          <label className="task-old-toggle">
-            <input type="checkbox" checked={showOld} onChange={(e) => setShowOld(e.target.checked)} />
-            Show done over 30 days ago
-          </label>
-        ) : null}
-        </>
+            </div>
+          </>
         )}
-      </aside>
-      <SidebarResizer sidebar={sidebar} />
+      </section>
 
-      <main className="content task-content">
+      {selectedId !== null && <SidebarResizer sidebar={detailWidth} side="right" />}
+      {selectedId !== null && (
+        <main className="content task-content">
         {shownDetail ? (
           <TaskDetail
             // Fresh composer state (draft, quote, uploads) per task.
@@ -609,9 +696,10 @@ export default function TasksView({
             }}
           />
         ) : (
-          <p className="placeholder">Select a task, or create one.</p>
+          <p className="placeholder">Loading…</p>
         )}
-      </main>
+        </main>
+      )}
 
       {form === "pick" && (
         <NewSessionPicker

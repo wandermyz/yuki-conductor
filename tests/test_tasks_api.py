@@ -327,6 +327,30 @@ def test_mark_done_while_running_waits_for_the_turn(client):
     assert taskboard.store.get(task["id"]).done_requested
 
 
+def test_list_thumbnail_is_the_latest_picture(client, tmp_path):
+    shot, later = tmp_path / "shot.png", tmp_path / "later.JPG"
+    spec = tmp_path / "spec.md"
+    for f in (shot, later, spec):
+        f.write_text("x")
+    _create(client, title="plain", attachments=[str(spec)])
+    _create(client, title="pictured", body="see ![a](/api/files/abc)")
+    attached = _create(client, title="attached", attachments=[str(shot)])
+    taskboard.store.add_comment(attached["id"], "agent", "done", attachments=[str(later)])
+    taskboard.store.add_comment(attached["id"], "agent", "no picture here")
+    thumbs = {t["title"]: t["thumbnail_url"] for t in client.get("/api/tasks").json()}
+    assert thumbs["plain"] is None
+    assert thumbs["pictured"] == "/api/files/abc"
+    # The comment's picture is newer than the description's, and is served.
+    assert thumbs["attached"].endswith("later.JPG")
+    assert client.get(thumbs["attached"]).text == "x"
+
+
+def test_drafts_can_be_reordered(client):
+    a, b = (_create(client, title=t, draft=True) for t in "ab")
+    assert client.put("/api/tasks/order", json={"ids": [b["id"], a["id"]]}).status_code == 200
+    assert [t.title for t in taskboard.store.list_status("draft")] == ["b", "a"]
+
+
 def test_order_and_top(client):
     a, b, c = (_create(client, title=t) for t in "abc")
     assert client.put("/api/tasks/order", json={"ids": [c["id"], a["id"], b["id"]]}).status_code == 200

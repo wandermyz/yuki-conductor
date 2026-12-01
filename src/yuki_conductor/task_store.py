@@ -583,24 +583,31 @@ class TaskStore:
                 con.close()
 
     def reorder(self, ids: list[int]) -> None:
-        """Put the given To Do tasks in this order.
+        """Put the given To Do tasks, or the given Drafts, in this order.
 
         They're reassigned the sort slots they already hold between them, so
         tasks not named keep their place relative to the rest of the queue.
-        Raises ValueError if any id isn't a To Do task.
+        Raises ValueError unless the ids are distinct tasks that are all To Do
+        or all Draft.
         """
         with self._lock:
             con = self._connect()
             try:
                 placeholders = ", ".join("?" for _ in ids)
                 rows = con.execute(
-                    f"SELECT id, sort_order FROM tasks WHERE status = ? "
-                    f"AND id IN ({placeholders})",
-                    (TODO, *ids),
+                    f"SELECT id, sort_order, status FROM tasks WHERE status IN (?, ?) "
+                    f"AND archived_at IS NULL AND id IN ({placeholders})",
+                    (TODO, DRAFT, *ids),
                 ).fetchall()
-                if len(rows) != len(set(ids)) or len(ids) != len(set(ids)):
-                    raise ValueError("reorder accepts distinct To Do task ids only")
-                slots = sorted(order for _, order in rows)
+                if (
+                    len(rows) != len(set(ids))
+                    or len(ids) != len(set(ids))
+                    or len({status for *_, status in rows}) > 1
+                ):
+                    raise ValueError(
+                        "reorder accepts distinct task ids, all To Do or all Draft"
+                    )
+                slots = sorted(order for _, order, _ in rows)
                 con.executemany(
                     "UPDATE tasks SET sort_order = ? WHERE id = ?",
                     list(zip(slots, ids, strict=True)),
@@ -789,6 +796,13 @@ class TaskStore:
             finally:
                 con.close()
         return dict(rows)
+
+    def image_comments(self) -> list[TaskComment]:
+        """Non-system comments that may hold a picture (an attachment or a
+        Markdown image), oldest first: what the board's thumbnails look at."""
+        return self._comments(
+            "WHERE author != 'system' AND (attachments != '[]' OR body LIKE '%![%')", ()
+        )
 
     def undelivered(self, task_id: int) -> list[TaskComment]:
         """Comments the agent hasn't been sent yet, oldest first."""

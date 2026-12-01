@@ -64,6 +64,9 @@ export interface Task {
   started_at: number | null;
   done_at: number | null;
   comment_count: number | null;
+  /** Its latest picture, from the comments or else the description; the
+   *  board's card shows it. Only the list serves it. */
+  thumbnail_url: string | null;
   /** Its recurring wake-up, if it has one. */
   heartbeat: Heartbeat | null;
 }
@@ -182,6 +185,7 @@ export const reopenTask = (id: number) => call<Task>("POST", `/api/tasks/${id}/r
 export const retryCleanup = (id: number) => call<Task>("POST", `/api/tasks/${id}/cleanup`);
 export const archiveTask = (id: number) => call<{ ok: boolean }>("POST", `/api/tasks/${id}/archive`);
 export const moveTaskToTop = (id: number) => call<Task>("POST", `/api/tasks/${id}/top`);
+/** All To Do or all Draft: puts them in this order. */
 export const reorderTasks = (ids: number[]) => call<{ ok: boolean }>("PUT", "/api/tasks/order", { ids });
 
 export const getBoardState = () => call<BoardState>("GET", "/api/taskboard/state");

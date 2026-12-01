@@ -1,5 +1,6 @@
 """HTTP API for the taskboard, mounted by `web_server.create_api`."""
 
+import re
 from dataclasses import asdict
 from pathlib import Path
 from urllib.parse import quote
@@ -31,10 +32,41 @@ def _attachments(task_id: int, paths: list[str]) -> list[dict]:
     ]
 
 
+_IMAGE_SUFFIXES = frozenset({".png", ".jpg", ".jpeg", ".gif", ".webp", ".svg", ".bmp", ".avif"})
+# `![alt](url)`, also `![alt](<url> "title")`; only URLs a browser can load.
+_MARKDOWN_IMAGE = re.compile(r"!\[[^\]]*\]\(\s*<?((?:https?://|/)[^)\s>]+)")
+
+
+def _picture(task_id: int, body: str, attachments: list[str]) -> str | None:
+    """The last picture in one message: an image attachment, else the last
+    Markdown image. A pasted image is both, so it's served the same way."""
+    for path in reversed(attachments):
+        if Path(path).suffix.lower() in _IMAGE_SUFFIXES:
+            return _attachments(task_id, [path])[0]["url"]
+    images = _MARKDOWN_IMAGE.findall(body)
+    return images[-1] if images else None
+
+
+def thumbnails(tasks: list[Task]) -> dict[int, str]:
+    """Each task's latest picture, from its comments (newest first) or else
+    its description: the board shows it on the task's card."""
+    found: dict[int, str] = {}
+    wanted = {t.id for t in tasks}
+    for c in reversed(taskboard.store.image_comments()):
+        if c.task_id in wanted and c.task_id not in found:
+            if url := _picture(c.task_id, c.body, c.attachments):
+                found[c.task_id] = url
+    for t in tasks:
+        if t.id not in found and (url := _picture(t.id, t.body, t.attachments)):
+            found[t.id] = url
+    return found
+
+
 def serialize_task(
     task: Task,
     *,
     comment_count: int | None = None,
+    thumbnail: str | None = None,
     hb: Heartbeat | None | bool = True,
     blocked: dict[int, list[int]] | None = None,
     body: bool = True,
@@ -42,7 +74,8 @@ def serialize_task(
     """`hb`: the task's heartbeat if the caller already has it (None: none);
     True looks it up. `blocked`: `TaskStore.blocked_by()`, if the caller has it.
     `body=False` leaves out the description, for lists: it's most of a task's
-    size and only the detail view shows it."""
+    size and only the detail view shows it. `thumbnail`: the task's latest
+    picture (`thumbnails`), which only the list serves."""
     if hb is True:
         hb = hs.store.get(TASK, str(task.id))
     if blocked is None:
@@ -80,6 +113,7 @@ def serialize_task(
         "started_at": task.started_at,
         "done_at": task.done_at,
         "comment_count": comment_count,
+        "thumbnail_url": thumbnail,
         "heartbeat": heartbeat.serialize(
             hb, is_ticking=task.status == IN_PROGRESS and bool(task.heartbeat_return_status)
         ),
@@ -194,10 +228,12 @@ def list_tasks(old: bool = False):
     counts = taskboard.store.comment_counts()
     beats = {hb.target_id: hb for hb in hs.store.list_all(TASK)}
     blocked = taskboard.store.blocked_by()
+    thumbs = thumbnails(tasks)
     return [
         serialize_task(
             t,
             comment_count=counts.get(t.id, 0),
+            thumbnail=thumbs.get(t.id),
             hb=beats.get(str(t.id)),
             blocked=blocked,
             body=False,

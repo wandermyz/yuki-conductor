@@ -160,13 +160,22 @@ def test_reorder_keeps_unnamed_tasks_in_place(store):
     assert _todo_titles(store) == ["a", "d", "c", "b"]
 
 
-def test_reorder_rejects_non_todo(store):
+def test_reorder_rejects_started_duplicate_or_mixed(store):
     a, b = _new(store, "a"), _new(store, "b")
+    draft = _new(store, "draft", draft=True)
     store.claim(b.id)
     with pytest.raises(ValueError):
         store.reorder([b.id, a.id])
     with pytest.raises(ValueError):
         store.reorder([a.id, a.id])
+    with pytest.raises(ValueError):
+        store.reorder([draft.id, a.id])
+
+
+def test_reorder_drafts(store):
+    a, b = (_new(store, t, draft=True) for t in "ab")
+    store.reorder([b.id, a.id])
+    assert [t.title for t in store.list_status("draft")] == ["b", "a"]
 
 
 def test_list_hides_old_done(store, monkeypatch):

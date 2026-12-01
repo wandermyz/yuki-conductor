@@ -524,6 +524,15 @@ PRD and implementation plan are `docs/plans/2026-10-18-taskboard*.md`.
 - **Live steps** go through the same `ConnectionManager` as chat, keyed
   `task:<id>`; Chat ignores those keys. `live.py` is the only link from the
   board to the web layer.
+- **Board** (`TasksView.tsx`): a Kanban, one column per status (Draft, To
+  Do, In Progress, Needs Input, Review, Done); a phone shows one column,
+  picked from a dropdown, or Active (the default): every column but Done,
+  stacked with Needs Input first. Cards never move across columns by hand, only
+  Draft and To Do reorder by drag (`PUT /api/tasks/order`, all ids in one of
+  those two statuses). The open task is a resizable pane on the right. A card
+  shows the task's latest picture: `/api/tasks` serves `thumbnail_url`
+  (`routes.thumbnails`: the newest comment with an image attachment or a
+  Markdown image, else the description).
 - Done tasks older than 30 days are hidden from the list unless asked for
   (`?old=true`, `task list --old`, the "Show done over 30 days ago" toggle).
 - **Archive** (`POST /api/tasks/{id}/archive`, `actions.archive`) sets
