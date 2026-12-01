@@ -40,7 +40,7 @@
 .document-page code { font-family: var(--mono); font-size: .9em; }
 .document-page :not(pre) > code { background: var(--accent-bg); padding: 2px 4px; border-radius: 4px; }
 .document-page table { display: block; max-width: 100%; overflow-x: auto; border-collapse: collapse; }
-.document-page th, .document-page td { border: 1px solid var(--border); padding: 8px 12px; }
+.document-page th, .document-page td { border: 1px solid var(--border); padding: 8px 12px; overflow-wrap: break-word; word-break: normal; }
 .document-page img { max-width: 100%; height: auto; }
 .document-page blockquote { margin-left: 0; padding-left: 20px; border-left: 3px solid var(--border); color: var(--text); }
 .document-page .mermaid-diagram { overflow-x: auto; margin: 24px 0; }
