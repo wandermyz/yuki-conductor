@@ -93,7 +93,7 @@ def test_new_comment_requeues_with_it_on_the_timeline(gh):
 def test_agent_bot_old_and_empty_comments_are_ignored(gh):
     task = _in_review()
     gh.issue_comments = [
-        _comment(f"Done.\n\n_🤖 Posted by yuki-conductor agent (task #1)_\n{GITHUB_AGENT_MARKER}"),
+        _comment(f"Done.\n\n_🤖 Posted by yuki-conductor agent (Task 1)_\n{GITHUB_AGENT_MARKER}"),
         _comment("Coverage report", login="codecov", kind="Bot"),
         _comment("Deploy preview ready", login="vercel[bot]"),
         _comment("from before the review", when=EARLIER),

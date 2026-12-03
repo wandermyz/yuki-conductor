@@ -405,7 +405,7 @@ def _taskboard_section(task_id: int | None) -> list[str]:
         "- Everything you post to GitHub (PR description, PR comments, review "
         "replies) must end with this footer, exactly:",
         "",
-        f"  _🤖 Posted by yuki-conductor agent (task #{task_id})_",
+        f"  _🤖 Posted by yuki-conductor agent (Task {task_id})_",
         f"  {GITHUB_AGENT_MARKER}",
     ]
 
