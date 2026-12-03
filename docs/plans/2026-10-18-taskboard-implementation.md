@@ -183,7 +183,7 @@ var, the prompt section, `session_exists`, and `session_missing`.
 - Opened a PR: `yuki-conductor task pr <url>`.
 - Your final response is posted to the task as a comment.
 - Everything you post to GitHub (PR body, comments, review replies) must end with:
-  `_🤖 Posted by yuki-conductor agent (task #N)_` and then `<!-- yuki-conductor:agent -->`.
+  `_🤖 Posted by yuki-conductor agent (Task N)_` and then `<!-- yuki-conductor:agent -->`.
 
 Task runs pass **no** `conversation_key`, so the "Your conversation" section is
 omitted. Test this in `test_skills.py`.

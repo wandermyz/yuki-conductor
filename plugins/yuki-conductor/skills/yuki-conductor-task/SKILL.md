@@ -122,7 +122,7 @@ user's own account, so this footer is the only way the board can tell your
 comments from the user's:
 
 ```
-_🤖 Posted by yuki-conductor agent (task #<id>)_
+_🤖 Posted by yuki-conductor agent (Task <id>)_
 <!-- yuki-conductor:agent -->
 ```
 
