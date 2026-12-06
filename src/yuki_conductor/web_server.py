@@ -23,11 +23,11 @@ from fastapi import (
     WebSocketDisconnect,
 )
 from fastapi.middleware.gzip import GZipMiddleware
-from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, RedirectResponse
+from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, RedirectResponse, Response
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 
-from yuki_conductor import heartbeat, heartbeat_store, web_push, zellij_manager
+from yuki_conductor import apns, heartbeat, heartbeat_store, web_push, zellij_manager
 from yuki_conductor.config import CLAUDE_WORKING_DIR, WEB_UPLOADS_DIR
 from yuki_conductor.conversation_store import (
     ConversationStore,
@@ -880,6 +880,28 @@ def create_api() -> FastAPI:
     @api.post("/api/webpush/unsubscribe")
     def webpush_unsubscribe(body: WebPushEndpoint):
         return {"ok": True, "removed": web_push.subscriptions.remove(body.endpoint)}
+
+    # ── Apple push (APNs) devices, registered by the iOS / macOS apps ─────
+
+    @api.post("/api/apns/devices", status_code=204)
+    async def apns_register(request: Request):
+        try:
+            body = await request.json()
+            if not isinstance(body, dict):
+                raise ValueError("body must be a JSON object")
+            apns.register(body, apns.load_settings().topics)
+        except ValueError as exc:  # includes JSONDecodeError
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+        return Response(status_code=204)
+
+    @api.delete("/api/apns/devices", status_code=204)
+    async def apns_unregister(request: Request):
+        try:
+            body = await request.json()
+            apns.unregister(body.get("token") if isinstance(body, dict) else None)
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+        return Response(status_code=204)
 
     # ── Automations (cron) endpoints ──────────────────────────────────────
 

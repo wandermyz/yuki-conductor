@@ -99,6 +99,12 @@ def isolated_push_subscriptions(monkeypatch, tmp_path):
     monkeypatch.setattr(web_push, "subscriptions", store)
     monkeypatch.setattr(web_push, "VAPID_KEY_FILE", tmp_path / "vapid-private.pem")
     monkeypatch.setattr(web_push, "_vapid", None)
+    from yuki_conductor import apns
+
+    monkeypatch.setattr(apns, "devices", apns.DeviceStore(db_path=tmp_path / "apns.db"))
+    monkeypatch.setattr(apns, "_sender", None)
+    for name in ("APNS_KEY_PATH", "APNS_KEY_ID", "APNS_TEAM_ID", "APNS_TOPICS"):
+        monkeypatch.delenv(name, raising=False)
     return store
 
 
