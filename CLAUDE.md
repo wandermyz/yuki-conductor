@@ -778,7 +778,7 @@ every notification to `apns.notify` too, on its own thread.
   {readmePath, tunnelId?}}` → 204, 400 on a non-hex token, another
   environment or a bundle ID not in `APNS_TOPICS`. `DELETE` with `{token}`
   removes it. Rows live in `apns_devices`, keyed by the lowercased token.
-  `backend` is the app's own name for this daemon (its tunnel page and dev
+  `backend` is the app's own name for this daemon (its tunnel page and
   tunnel ID), echoed back in each payload so a tap opens the right backend
   when the app talks to several boxes; the daemon needs no tunnel config.
 - **Sending**: `.env` `APNS_KEY_PATH` (`.p8` in `.secrets/`), `APNS_KEY_ID`,

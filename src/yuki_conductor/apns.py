@@ -1,7 +1,7 @@
 """Apple push notifications (APNs) for the iOS and macOS apps.
 
 The apps (yuki-conductor-ios, "mico") register their device token with
-`POST /api/apns/devices` through the dev tunnel, which has already
+`POST /api/apns/devices` through the tunnel, which has already
 authenticated the user. Every notification `web_push.notify` sends to browsers
 is also sent here, to each registered device, over APNs' HTTP/2 API with
 token auth: an ES256 JWT signed with the team's `.p8` key. One key and one JWT
@@ -9,7 +9,7 @@ serve every app on the team; each device is sent its own bundle ID as
 `apns-topic`.
 
 A device registers with the backend it knows this daemon as —
-`{"readmePath": "docs/x.md", "tunnelId": "…"}`, its tunnel page and dev tunnel
+`{"readmePath": "docs/x.md", "tunnelId": "…"}`, its tunnel page and tunnel
 ID — and gets that back in each payload's `backend`, so a tap opens the right
 backend when the app talks to several dev boxes.
 

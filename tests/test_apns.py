@@ -149,17 +149,17 @@ def test_jwt_is_cached_and_reminted(key_file):
 
 
 def test_payload_carries_target_and_backend():
-    device = _device(readme_path="docs/README.md", tunnel_id="yuki-watcher.usw2")
+    device = _device(readme_path="docs/README.md", tunnel_id="box-1")
     payload = apns.build_payload(device, TARGET, "Task #5", "Moved to Needs Input")
     assert payload == {
         "aps": {
             "alert": {"title": "Task #5", "body": "Moved to Needs Input"},
             "sound": "default",
-            # Same hash prefix Watcher used, so collapse ids don't change.
+            # Pinned: the apps group and collapse by this exact prefix.
             "thread-id": "311fffb2:task:5",
         },
         "target": {"kind": "task", "id": "5"},
-        "backend": {"readmePath": "docs/README.md", "tunnelId": "yuki-watcher.usw2"},
+        "backend": {"readmePath": "docs/README.md", "tunnelId": "box-1"},
     }
     assert "backend" not in apns.build_payload(_device(), TARGET, "t", "b")
     assert apns.tag(TARGET, None) == "task:5"
