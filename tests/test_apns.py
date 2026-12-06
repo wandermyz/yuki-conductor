@@ -73,12 +73,12 @@ def test_register_stores_device_with_backend():
             "environment": "production",
             "bundleId": IOS,
             "deviceName": " Phone ",
-            "backend": {"readmePath": "docs/wsl.md", "tunnelId": "yuki-wsl.usw2"},
+            "backend": {"readmePath": "docs/wsl.md", "tunnelId": "box-2"},
         },
         (IOS,),
     )
     assert apns.devices.list_all() == [
-        apns.Device(TOKEN, "production", IOS, "Phone", "docs/wsl.md", "yuki-wsl.usw2")
+        apns.Device(TOKEN, "production", IOS, "Phone", "docs/wsl.md", "box-2")
     ]
 
 
