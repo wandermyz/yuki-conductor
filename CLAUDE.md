@@ -880,7 +880,10 @@ with the available tools. This does not change tool execution timeouts or
 require servers to succeed.
 
 Task creation/editing exposes both options, stored on each task and used on
-every turn, including resumed sessions. Cron definitions accept `wait_for_mcp`
+every turn, including resumed sessions. Unlike the task's other fields they
+stay changeable after pickup, in any status (`actions.RUN_OPTIONS`: a PATCH
+naming only these skips the editable check), from the task's ⋯ menu; a change
+applies from the next turn. Cron definitions accept `wait_for_mcp`
 and `skip_permissions` booleans for scheduled and manual runs. Both default off
 and do not inherit the originating conversation's settings. The task CLI also
 accepts `--wait-for-mcp` and `--skip-permissions` when creating a task.

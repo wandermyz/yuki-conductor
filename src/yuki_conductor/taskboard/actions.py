@@ -36,6 +36,9 @@ PR_URL_RE = re.compile(r"^https://github\.com/[\w.-]+/[\w.-]+/pull/\d+/?$")
 # the board itself.
 API_AUTHORS = ("user", "agent")
 
+# Fields `edit` accepts in any status: read at the start of every turn.
+RUN_OPTIONS = frozenset({"wait_for_mcp", "skip_permissions"})
+
 
 class BoardError(Exception):
     def __init__(self, status: int, message: str):
@@ -206,8 +209,17 @@ def queue(task_id: int) -> Task:
 
 
 def edit(task_id: int, **fields) -> Task:
-    """Change a task nobody has picked up yet."""
+    """Change a task nobody has picked up yet.
+
+    The run options (`RUN_OPTIONS`) are the exception: each turn reads them
+    when it starts, so they can change in any status and apply from the next
+    turn on.
+    """
     task = get(task_id)
+    if fields and fields.keys() <= RUN_OPTIONS:
+        taskboard.store.update_fields(task_id, **fields)
+        _changed(task_id)
+        return get(task_id)
     if not task.editable:
         raise BoardError(
             409, "Only a draft, To Do or Waiting task that was never picked up can be edited"
