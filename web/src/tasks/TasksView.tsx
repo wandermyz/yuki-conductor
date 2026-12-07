@@ -112,6 +112,10 @@ function TaskCard({
     disabled: !draggable,
   });
   const waiting = task.status === "waiting";
+  // A picture that fails to load (deleted, unreachable) shows no thumbnail
+  // rather than a broken-image box; a new URL gets another try.
+  const [brokenThumb, setBrokenThumb] = useState<string | null>(null);
+  const thumb = task.thumbnail_url !== brokenThumb ? task.thumbnail_url : null;
   return (
     <li
       ref={setNodeRef}
@@ -119,8 +123,15 @@ function TaskCard({
       className={`task-card ${active ? "active" : ""} ${isDragging ? "dragging" : ""}`}
       onClick={onOpen}
     >
-      {task.thumbnail_url && (
-        <img className="task-card-thumb" src={task.thumbnail_url} alt="" loading="lazy" draggable={false} />
+      {thumb && (
+        <img
+          className="task-card-thumb"
+          src={thumb}
+          alt=""
+          loading="lazy"
+          draggable={false}
+          onError={() => setBrokenThumb(thumb)}
+        />
       )}
       <div className="task-card-top">
         <span className="task-row-title">
