@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { Fragment, useCallback, useEffect, useRef, useState } from "react";
 import { uploadFile } from "../chat/api";
 import type { AttachmentRef, StreamStep } from "../chat/api";
 import { SessionIdModal } from "../chat/Chat";
@@ -12,6 +12,7 @@ import {
   queueTask,
   commentOnTask,
   deleteTaskComment,
+  editTask,
   markTaskDone,
   refreshTaskPr,
   reopenTask,
@@ -32,6 +33,11 @@ interface MenuItem {
   onClick: () => void;
   danger?: boolean;
   disabled?: boolean;
+  /** A checkbox item: drawn ☑ / ☐. */
+  checked?: boolean;
+  title?: string;
+  /** A divider goes above it. */
+  divided?: boolean;
 }
 
 /** The detail bar's "⋯" menu; shares the chat menu's look. */
@@ -47,18 +53,23 @@ function TaskMenu({ items, onClose }: { items: MenuItem[]; onClose: () => void }
   return (
     <div className="conv-menu task-menu" ref={ref} role="menu">
       {items.map((item) => (
-        <button
-          key={item.label}
-          role="menuitem"
-          className={`conv-menu-item${item.danger ? " conv-menu-item-danger" : ""}`}
-          disabled={item.disabled}
-          onClick={() => {
-            onClose();
-            item.onClick();
-          }}
-        >
-          {item.label}
-        </button>
+        <Fragment key={item.label}>
+          {item.divided && <div className="conv-menu-divider" />}
+          <button
+            role={item.checked === undefined ? "menuitem" : "menuitemcheckbox"}
+            aria-checked={item.checked}
+            title={item.title}
+            className={`conv-menu-item${item.danger ? " conv-menu-item-danger" : ""}`}
+            disabled={item.disabled}
+            onClick={() => {
+              onClose();
+              item.onClick();
+            }}
+          >
+            {item.checked !== undefined && <span aria-hidden="true">{item.checked ? "☑ " : "☐ "}</span>}
+            {item.label}
+          </button>
+        </Fragment>
       ))}
     </div>
   );
@@ -396,11 +407,26 @@ export default function TaskDetail({
                 items={[
                   { label: "Start a Conversation", onClick: startConversation },
                   { label: "Session ID", onClick: () => setShowSession(true) },
+                  // Read at the start of every turn, so they change in any
+                  // status and apply from the next turn on.
+                  {
+                    label: "Wait for MCP",
+                    checked: task.wait_for_mcp,
+                    title: "Wait up to 30 seconds for MCP tools before each turn",
+                    divided: true,
+                    onClick: () => act(() => editTask(task.id, { wait_for_mcp: !task.wait_for_mcp })),
+                  },
+                  {
+                    label: "Skip Permissions",
+                    checked: task.skip_permissions,
+                    title: "Skip approval checks instead of automatic review on subsequent turns",
+                    onClick: () => act(() => editTask(task.id, { skip_permissions: !task.skip_permissions })),
+                  },
                   ...(task.status === "done"
-                    ? [{ label: "Reopen", onClick: () => act(() => reopenTask(task.id)) }]
+                    ? [{ label: "Reopen", divided: true, onClick: () => act(() => reopenTask(task.id)) }]
                     : []),
                   ...(task.status !== "in_progress"
-                    ? [{ label: "Archive", onClick: archive, danger: true, disabled: busy }]
+                    ? [{ label: "Archive", onClick: archive, danger: true, disabled: busy, divided: task.status !== "done" }]
                     : []),
                 ]}
               />

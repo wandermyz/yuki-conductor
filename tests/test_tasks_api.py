@@ -4,7 +4,7 @@ import pytest
 from fastapi.testclient import TestClient
 
 from yuki_conductor import taskboard, web_server
-from yuki_conductor.task_store import IN_PROGRESS, NEEDS_INPUT, READY_FOR_REVIEW, TODO
+from yuki_conductor.task_store import DONE, IN_PROGRESS, NEEDS_INPUT, READY_FOR_REVIEW, TODO
 from yuki_conductor.taskboard import actions, routes, runner
 from yuki_conductor.taskboard.transitions import claim, transition
 
@@ -69,8 +69,21 @@ def test_task_launch_options_default_off_and_persist(client, field):
     assert edited.json()[field] is False
     assert getattr(taskboard.store.get(task["id"]), field) is False
     assert client.patch(f"/api/tasks/{task['id']}", json={field: None}).status_code == 400
+    # Picked up, it's no longer editable, but the run options still change:
+    # each turn reads them when it starts.
     claim(task["id"])
-    assert client.patch(f"/api/tasks/{task['id']}", json={field: True}).status_code == 409
+    assert client.patch(f"/api/tasks/{task['id']}", json={"title": "x"}).status_code == 409
+    r = client.patch(f"/api/tasks/{task['id']}", json={field: True})
+    assert r.status_code == 200 and r.json()[field] is True
+    assert getattr(taskboard.store.get(task["id"]), field) is True
+    # Only on their own: mixed with a locked field, the whole edit is refused.
+    mixed = client.patch(f"/api/tasks/{task['id']}", json={field: False, "title": "x"})
+    assert mixed.status_code == 409
+    assert getattr(taskboard.store.get(task["id"]), field) is True
+    transition(task["id"], NEEDS_INPUT, reason="x")
+    transition(task["id"], DONE, reason="x")
+    r = client.patch(f"/api/tasks/{task['id']}", json={field: False})
+    assert r.status_code == 200 and r.json()[field] is False
 
 
 @pytest.mark.parametrize(
