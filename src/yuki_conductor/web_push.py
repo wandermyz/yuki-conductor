@@ -1,7 +1,8 @@
 """Browser push notifications (Web Push / VAPID) for the web chat.
 
 Every assistant message the web platform delivers — a turn's reply, a cron
-result, a `yuki-conductor send` push — fans out to each browser that
+result, a `yuki-conductor send` push — fans out to each Apple device registered
+with `apns` and to each browser that
 subscribed from the chat sidebar, whether or not a chat WebSocket is connected.
 The service worker (`web/public/sw.js`)
 decides whether to actually show it: it stays quiet when a focused window is
@@ -23,6 +24,7 @@ from cryptography.hazmat.primitives import serialization
 from py_vapid import Vapid
 from pywebpush import WebPushException, webpush
 
+from yuki_conductor import apns
 from yuki_conductor.config import DATA_DIR, DB_FILE
 
 logger = logging.getLogger(__name__)
@@ -164,21 +166,18 @@ def task_target(task_id: int) -> dict:
 
 
 def notify(target: dict, title: str, body: str) -> None:
-    """Push a notification to every subscriber.
+    """Push a notification to every subscribed browser and registered Apple device.
 
     `target` is what a click opens: `conversation_target(id)` or
     `task_target(id)`. `body` says what happened, never the content itself.
-    Sends on a background thread: push services can be
-    slow, and the caller is usually delivering something that shouldn't wait
-    on them.
+    Sends on background threads: push services can be slow, and the caller is
+    usually delivering something that shouldn't wait on them.
     """
-    if not subscriptions.list_all():
-        return
-    payload = json.dumps(
-        {
-            "target": target,
-            "title": title or "yuki-conductor",
-            "body": body,
-        }
-    )
-    threading.Thread(target=_send_all, args=(payload,), daemon=True, name="web-push").start()
+    title = title or "yuki-conductor"
+    if subscriptions.list_all():
+        payload = json.dumps({"target": target, "title": title, "body": body})
+        threading.Thread(target=_send_all, args=(payload,), daemon=True, name="web-push").start()
+    if apns.devices.list_all():
+        threading.Thread(
+            target=apns.notify, args=(target, title, body), daemon=True, name="apns-push"
+        ).start()

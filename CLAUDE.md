@@ -60,6 +60,7 @@ src/yuki_conductor/
   daemon.py         — daemon management dispatcher (daemon_macos / daemon_linux / daemon_windows)
   web_server.py     — FastAPI HTTP server (agent conductor web UI)
   web_push.py       — browser push notifications (VAPID key, subscriptions, fan-out)
+  apns.py           — Apple push for the iOS/macOS apps (device table, JWT, HTTP/2 send)
   updater.py        — self-update: git fetch + rebase onto upstream (see Self-update)
 web/                — React + Vite frontend (pnpm, TypeScript)
   src/tasks/          — the Tasks tab (list, detail, form)
@@ -764,6 +765,37 @@ invalidates every subscription. Push needs a secure context, so it only works
 through HTTPS (`tailscale serve`) or localhost. Slack threads aren't covered —
 Slack notifies on its own. Tests are isolated by the autouse
 `isolated_push_subscriptions` fixture.
+
+### Apple push (APNs)
+
+The iOS and macOS apps (yuki-conductor-ios) get the same notifications
+through APNs, sent by the daemon itself (`apns.py`), so it works wherever the
+daemon runs, including a systemd service inside WSL. `web_push.notify` hands
+every notification to `apns.notify` too, on its own thread.
+
+- **Registration**: the apps `POST /api/apns/devices` through the tunnel
+  after every connect, `{token, environment, bundleId, deviceName?, backend:
+  {readmePath, tunnelId?}}` → 204, 400 on a non-hex token, another
+  environment or a bundle ID not in `APNS_TOPICS`. `DELETE` with `{token}`
+  removes it. Rows live in `apns_devices`, keyed by the lowercased token.
+  `backend` is the app's own name for this daemon (its tunnel page and
+  tunnel ID), echoed back in each payload so a tap opens the right backend
+  when the app talks to several boxes; the daemon needs no tunnel config.
+- **Sending**: `.env` `APNS_KEY_PATH` (`.p8` in `.secrets/`), `APNS_KEY_ID`,
+  `APNS_TEAM_ID`; any missing or an unreadable key → sends are skipped (logged
+  once), devices still register. An ES256 provider JWT, cached and re-minted
+  every 40 minutes, over HTTP/2 (`httpx[http2]`), sandbox or production host
+  by the device's environment, `apns-topic` = its bundle ID. Payload `{aps:
+  {alert, sound, thread-id}, target: {kind, id (string)}, backend}`;
+  `thread-id` and `apns-collapse-id` are `<first 8 hex of
+  sha256(lowercased readmePath)>:kind:id`, so a newer push replaces the older
+  one for the same chat or task on the same box.
+- **Errors**: 410, or 400 `BadDeviceToken` / `DeviceTokenNotForTopic` → the
+  device is dropped. 403 `ExpiredProviderToken` / `InvalidProviderToken` →
+  the JWT is re-minted once and the send retried. Logs carry status, reason
+  and the token's first 8 hex — never the token, JWT or body.
+- Tests: `test_apns.py`; the autouse `isolated_push_subscriptions` fixture
+  also rebinds `apns.devices` and clears the `APNS_*` env.
 
 ## Frontend Deployment Gotchas
 
