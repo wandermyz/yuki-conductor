@@ -548,7 +548,9 @@ PRD and implementation plan are `docs/plans/2026-10-18-taskboard*.md`.
   card says why: its heartbeat chip, or "waits for #N". The open task is a resizable pane on the right. A card
   shows the task's latest picture: `/api/tasks` serves `thumbnail_url`
   (`routes.thumbnails`: the newest comment with an image attachment or a
-  Markdown image, else the description).
+  Markdown image, else the description). A picture whose file is gone (a
+  missing attachment path, an `/api/files/<id>` that no longer resolves) is
+  skipped for an older one, and the card hides an image that fails to load.
 - Done tasks older than 30 days are hidden from the list unless asked for
   (`?old=true`, `task list --old`, the "Show done over 30 days ago" toggle).
 - **Archive** (`POST /api/tasks/{id}/archive`, `actions.archive`) sets

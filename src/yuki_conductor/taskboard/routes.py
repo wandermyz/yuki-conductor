@@ -35,16 +35,28 @@ def _attachments(task_id: int, paths: list[str]) -> list[dict]:
 _IMAGE_SUFFIXES = frozenset({".png", ".jpg", ".jpeg", ".gif", ".webp", ".svg", ".bmp", ".avif"})
 # `![alt](url)`, also `![alt](<url> "title")`; only URLs a browser can load.
 _MARKDOWN_IMAGE = re.compile(r"!\[[^\]]*\]\(\s*<?((?:https?://|/)[^)\s>]+)")
+# An uploaded file, as a pasted image references it.
+_UPLOAD_URL = re.compile(r"/api/files/([^/?#]+)$")
+
+
+def _exists(url: str) -> bool:
+    """False only for an upload we can tell is gone; other URLs (external,
+    other API routes) are left to the browser."""
+    m = _UPLOAD_URL.match(url)
+    return m is None or resolve_file(m.group(1)) is not None
 
 
 def _picture(task_id: int, body: str, attachments: list[str]) -> str | None:
-    """The last picture in one message: an image attachment, else the last
-    Markdown image. A pasted image is both, so it's served the same way."""
+    """The last picture in one message that still exists: an image
+    attachment, else the last Markdown image. A pasted image is both, so it's
+    served the same way."""
     for path in reversed(attachments):
-        if Path(path).suffix.lower() in _IMAGE_SUFFIXES:
+        if Path(path).suffix.lower() in _IMAGE_SUFFIXES and Path(path).is_file():
             return _attachments(task_id, [path])[0]["url"]
-    images = _MARKDOWN_IMAGE.findall(body)
-    return images[-1] if images else None
+    for url in reversed(_MARKDOWN_IMAGE.findall(body)):
+        if _exists(url):
+            return url
+    return None
 
 
 def thumbnails(tasks: list[Task]) -> dict[int, str]:

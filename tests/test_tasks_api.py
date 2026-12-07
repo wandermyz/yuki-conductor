@@ -327,19 +327,31 @@ def test_mark_done_while_running_waits_for_the_turn(client):
     assert taskboard.store.get(task["id"]).done_requested
 
 
-def test_list_thumbnail_is_the_latest_picture(client, tmp_path):
+def test_list_thumbnail_is_the_latest_picture(client, tmp_path, monkeypatch):
+    uploads = tmp_path / "uploads"
+    (uploads / "abc").mkdir(parents=True)
+    (uploads / "abc" / "pasted.png").write_text("x")
+    monkeypatch.setattr("yuki_conductor.messaging.web_platform.WEB_UPLOADS_DIR", uploads)
     shot, later = tmp_path / "shot.png", tmp_path / "later.JPG"
     spec = tmp_path / "spec.md"
     for f in (shot, later, spec):
         f.write_text("x")
     _create(client, title="plain", attachments=[str(spec)])
-    _create(client, title="pictured", body="see ![a](/api/files/abc)")
+    _create(client, title="pictured", body="see ![a](/api/files/abc) ![gone](/api/files/def)")
+    _create(client, title="deleted", body="![gone](/api/files/def)")
     attached = _create(client, title="attached", attachments=[str(shot)])
     taskboard.store.add_comment(attached["id"], "agent", "done", attachments=[str(later)])
     taskboard.store.add_comment(attached["id"], "agent", "no picture here")
+    moved = _create(client, title="moved", attachments=[str(shot)])
+    taskboard.store.add_comment(
+        moved["id"], "agent", "gone", attachments=[str(tmp_path / "missing.png")]
+    )
     thumbs = {t["title"]: t["thumbnail_url"] for t in client.get("/api/tasks").json()}
     assert thumbs["plain"] is None
+    # A picture whose file is gone is skipped for an older one, or none.
     assert thumbs["pictured"] == "/api/files/abc"
+    assert thumbs["deleted"] is None
+    assert thumbs["moved"].endswith("shot.png")
     # The comment's picture is newer than the description's, and is served.
     assert thumbs["attached"].endswith("later.JPG")
     assert client.get(thumbs["attached"]).text == "x"
