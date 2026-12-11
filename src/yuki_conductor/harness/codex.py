@@ -281,6 +281,7 @@ class CodexStreamParser:
 
 
 class CodexHarness(ConfiguredModels):
+    manages_provider = False
     name = "codex"
     label = "Codex"
     bin = CODEX_BIN
@@ -296,7 +297,9 @@ class CodexHarness(ConfiguredModels):
         env = dict(os.environ)
         for name in ("OPENAI_API_KEY", "OPENAI_BASE_URL", "CODEX_API_KEY", "YUKI_MODEL_API_KEY"):
             env.pop(name, None)
-        if key is None:
+        if self.manages_provider:
+            route = ""
+        elif key is None:
             # An explicit API base URL overrides Codex's automatic ChatGPT
             # routing even with OAuth credentials. Pin the subscription route
             # to ChatGPT so inherited API routing cannot take precedence.

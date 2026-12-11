@@ -50,12 +50,10 @@ import SidebarResizer from "../SidebarResizer";
 import Snippet from "../Snippet";
 import { useSidebarWidth } from "../sidebarWidth";
 import "./chat.css";
-import { HARNESS_ICONS } from "./harnessIcons";
 import { HarnessIcon, NewSessionPicker, StepList } from "./shared";
 import { HeartbeatChip, HeartbeatMark } from "../heartbeat/Heartbeat";
 /** Marks the agent a conversation runs on: its icon, or its name if it has none. */
 function HarnessMarker({ name }: { name: string }) {
-  if (!HARNESS_ICONS[name]) return <span className="chat-list-harness">{name}</span>;
   return (
     <span className="chat-harness-marker" title={name} aria-label={name}>
       <HarnessIcon name={name} />

@@ -609,6 +609,16 @@ def create_api() -> FastAPI:
         """
         return [asdict(hit) for hit in conv_store.search(q, limit=limit)]
 
+    @api.get("/api/harnesses/{name}/icon")
+    def harness_icon(name: str):
+        from yuki_conductor.config import WORKSPACE_DIR
+
+        if name in HARNESSES and getattr(HARNESSES[name], "manages_provider", False):
+            icon = WORKSPACE_DIR / "icons" / f"{name}.png"
+            if icon.is_file():
+                return FileResponse(icon, media_type="image/png")
+        raise HTTPException(status_code=404, detail="No harness icon")
+
     @api.get("/api/harnesses")
     def list_harnesses():
         """Harnesses enabled here (the HARNESSES setting); `default` is preselected.

@@ -7,8 +7,11 @@ pick one by name with `get_harness` and run a turn with `process.run_agent`.
 """
 
 import logging
+import re
 
-from yuki_conductor.config import ENABLED_HARNESSES
+import yaml
+
+from yuki_conductor.config import ENABLED_HARNESSES, WORKSPACE_DIR
 from yuki_conductor.harness.base import Harness, RunResult, StreamEvent
 from yuki_conductor.harness.claude_code import ClaudeCodeHarness
 from yuki_conductor.harness.codex import CodexHarness
@@ -19,6 +22,32 @@ logger = logging.getLogger(__name__)
 KNOWN_HARNESSES: dict[str, Harness] = {
     h.name: h for h in (ClaudeCodeHarness(), PiHarness(), CodexHarness())
 }
+
+
+def _load_codex_launchers():
+    path = WORKSPACE_DIR / "codex-launchers.yaml"
+    if not path.is_file():
+        return
+    try:
+        entries = yaml.safe_load(path.read_text(encoding="utf-8"))
+        if not isinstance(entries, dict):
+            raise ValueError("expected a mapping")
+        for name, entry in entries.items():
+            if (not isinstance(name, str) or not re.fullmatch(r"[a-z0-9][a-z0-9-]*", name)
+                    or name in KNOWN_HARNESSES or not isinstance(entry, dict)
+                    or not all(isinstance(entry.get(k), str) and entry[k].strip()
+                               for k in ("label", "bin"))):
+                logger.warning("Ignoring invalid custom Codex launcher")
+                continue
+            launcher = CodexHarness()
+            launcher.name, launcher.label, launcher.bin = name, entry["label"], entry["bin"]
+            launcher.manages_provider = True
+            KNOWN_HARNESSES[name] = launcher
+    except (OSError, UnicodeError, yaml.YAMLError, ValueError):
+        logger.warning("Cannot load custom Codex launchers")
+
+
+_load_codex_launchers()
 
 
 def _enabled(names: list[str]) -> dict[str, Harness]:
