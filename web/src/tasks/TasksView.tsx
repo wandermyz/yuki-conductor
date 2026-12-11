@@ -19,7 +19,7 @@ import {
 import { CSS } from "@dnd-kit/utilities";
 import { fetchProcessing, listHarnesses, listProjects, subscribeChatSocket } from "../chat/api";
 import type { HarnessInfo, Project, StreamStep } from "../chat/api";
-import { HarnessIcon, NewSessionPicker } from "../chat/shared";
+import { HarnessIcon, NewSessionPicker, RecentSetupsButton } from "../chat/shared";
 import PullIndicator from "../PullIndicator";
 import { usePullToRefresh } from "../usePullToRefresh";
 import SidebarResizer from "../SidebarResizer";
@@ -32,6 +32,7 @@ import {
   listTasks,
   refreshPrs,
   reorderTasks,
+  listRecentTaskSetups,
   searchTasks,
   setBoardPaused,
   stepsKey,
@@ -367,7 +368,7 @@ export default function TasksView({
   // A new task starts with the agent + project picker, then the form; a saved
   // draft already has both, so it reopens straight into the form.
   const [form, setForm] = useState<
-    "pick" | { harness: string | null; project: string } | "edit" | null
+    "pick" | { harness: string | null; project: string; model?: string | null } | "edit" | null
   >(null);
   const [harnesses, setHarnesses] = useState<HarnessInfo[]>([]);
   const [projects, setProjects] = useState<Project[]>([]);
@@ -641,9 +642,19 @@ export default function TasksView({
               </button>
             )}
           </div>
-          <button className="primary task-new" onClick={newTask}>
-            + New
-          </button>
+          <span className="task-new-group">
+            <RecentSetupsButton
+              className="task-recent"
+              load={listRecentTaskSetups}
+              harnesses={harnesses}
+              projects={projects}
+              allowNoProject={false}
+              onPick={(s) => s.project && setForm({ harness: s.harness, project: s.project, model: s.model })}
+            />
+            <button className="primary task-new" onClick={newTask}>
+              + New
+            </button>
+          </span>
         </div>
         {board?.paused && <div className="task-paused-banner">Paused — no new tasks will start</div>}
 

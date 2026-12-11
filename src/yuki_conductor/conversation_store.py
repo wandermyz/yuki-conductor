@@ -695,6 +695,27 @@ class ConversationStore:
             finally:
                 con.close()
 
+    def recent_setups(self, limit: int = 5) -> list[dict]:
+        """The last `limit` distinct (harness, project, model) combinations of
+        web conversations the user has written in, newest first. A conversation
+        with no user message (a cron result, one opened and abandoned) doesn't
+        count; archived ones do. The model is the conversation's current one."""
+        with self._lock:
+            con = self._connect()
+            try:
+                rows = con.execute(
+                    "SELECT c.harness, c.project, c.model FROM conversations c "
+                    "WHERE c.platform = 'web' AND EXISTS ("
+                    "SELECT 1 FROM messages m "
+                    "WHERE m.conversation_id = c.id AND m.role = 'user') "
+                    "GROUP BY c.harness, c.project, c.model "
+                    "ORDER BY MAX(c.created_at) DESC LIMIT ?",
+                    (limit,),
+                ).fetchall()
+            finally:
+                con.close()
+        return [{"harness": h, "project": p, "model": m} for h, p, m in rows]
+
     def search(self, query: str, limit: int = 20) -> list[SearchHit]:
         """Keyword search over unarchived conversations' messages.
 

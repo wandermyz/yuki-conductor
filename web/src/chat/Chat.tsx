@@ -5,6 +5,7 @@ import remarkGfm from "remark-gfm";
 import {
   cancelProcessing,
   createConversation,
+  listRecentConversationSetups,
   archiveConversation,
   deleteConversation,
   fetchStatuses,
@@ -50,7 +51,7 @@ import SidebarResizer from "../SidebarResizer";
 import Snippet from "../Snippet";
 import { useSidebarWidth } from "../sidebarWidth";
 import "./chat.css";
-import { HarnessIcon, NewSessionPicker, StepList } from "./shared";
+import { HarnessIcon, NewSessionPicker, RecentSetupsButton, StepList } from "./shared";
 import { HeartbeatChip, HeartbeatMark } from "../heartbeat/Heartbeat";
 /** Marks the agent a conversation runs on: its icon, or its name if it has none. */
 function HarnessMarker({ name }: { name: string }) {
@@ -1454,9 +1455,9 @@ export default function Chat({
     });
   }, [selected, messagesByConv]);
 
-  const newChat = async (harness: string | null, projectName: string | null) => {
+  const newChat = async (harness: string | null, projectName: string | null, model: string | null = null) => {
     try {
-      const c = await createConversation(undefined, projectName ?? undefined, harness ?? undefined);
+      const c = await createConversation(undefined, projectName ?? undefined, harness ?? undefined, model);
       setConversations((prev) => [c, ...prev]);
       setMessagesByConv((prev) => ({ ...prev, [c.id]: [] }));
       setSelected(c.id);
@@ -1696,6 +1697,14 @@ export default function Chat({
           </h2>
           <div className="chat-sidebar-actions">
             <NotificationToggle />
+            <RecentSetupsButton
+              className="recent-btn"
+              load={listRecentConversationSetups}
+              harnesses={harnesses}
+              projects={projects}
+              allowNoProject
+              onPick={(s) => newChat(s.harness, s.project, s.model)}
+            />
             <button className="new-chat-btn" onClick={handleNewChat}>
               + New
             </button>

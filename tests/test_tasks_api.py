@@ -1,5 +1,7 @@
 """The /api/tasks and /api/taskboard endpoints."""
 
+import time
+
 import pytest
 from fastapi.testclient import TestClient
 
@@ -679,3 +681,22 @@ def test_start_conversation_refuses_unknown_task_or_disabled_harness(client, mon
     monkeypatch.setattr(web_server, "HARNESSES", {"claude-code": object()})
     r = client.post(f"/api/tasks/{task['id']}/conversation")
     assert r.status_code == 400 and "isn't enabled" in r.json()["detail"]
+
+
+def test_recent_setups_are_the_last_five_distinct_combinations(client):
+    for project, harness, model in [
+        ("proj", "pi", None),
+        ("other", "claude-code", "sonnet"),
+        ("proj", "pi", None),
+        ("proj", "claude-code", None),
+        ("other", "claude-code", "opus"),
+        ("proj", "claude-code", "opus"),
+        ("other", "pi", None),
+    ]:
+        _create(client, project=project, harness=harness, model=model)
+        time.sleep(0.002)  # strictly increasing created_at
+    setups = client.get("/api/tasks/recent-setups").json()
+    assert len(setups) == 5
+    assert setups[0] == {"harness": "pi", "project": "other", "model": None}
+    assert {"harness": "pi", "project": "proj", "model": None} in setups
+    assert {"harness": "claude-code", "project": "other", "model": "sonnet"} not in setups

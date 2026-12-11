@@ -1,5 +1,5 @@
 /** Typed client for the taskboard API (src/yuki_conductor/taskboard/routes.py). */
-import type { Conversation, StreamStep } from "../chat/api";
+import type { Conversation, RecentSetup, StreamStep } from "../chat/api";
 import type { Heartbeat } from "../heartbeat/api";
 
 export type TaskStatus =
@@ -144,6 +144,9 @@ async function call<T>(method: string, url: string, body?: unknown): Promise<T> 
 
 /** `old`: include tasks done over 30 days ago. Archived tasks never come back. */
 export const listTasks = (old = false) => call<Task[]>("GET", `/api/tasks${old ? "?old=true" : ""}`);
+
+/** The last five setups tasks were created with, newest first. */
+export const listRecentTaskSetups = () => call<RecentSetup[]>("GET", "/api/tasks/recent-setups");
 
 /** One task matching a search: its best match. `comment_id` null means the
  *  title or description matched. `snippet` marks terms with \x02…\x03. */

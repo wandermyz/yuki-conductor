@@ -1222,6 +1222,45 @@
   color: var(--text);
 }
 
+/* The Recent button's menu: a portal, fixed under the button. */
+.recent-setups-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 1000;
+}
+
+.recent-setups-menu {
+  position: fixed;
+  box-sizing: border-box;
+  width: min(300px, calc(100vw - 16px));
+  padding: 4px;
+  background: var(--bg);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.18);
+}
+
+.recent-setups-empty {
+  padding: 10px 12px;
+  font-size: 13px;
+  color: var(--text);
+}
+
+.recent-btn {
+  background: none;
+  color: var(--accent);
+  border: 1px solid var(--accent);
+  border-radius: 6px;
+  padding: 5px 10px;
+  font-size: 13px;
+  font-weight: 500;
+  cursor: pointer;
+}
+
+.recent-btn:hover {
+  background: var(--accent-bg);
+}
+
 /* ---- Context window occupation ---- */
 
 /* The bar colour is the point; the numbers are just the read-out. */

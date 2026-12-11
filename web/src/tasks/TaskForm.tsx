@@ -26,7 +26,8 @@ export default function TaskForm({
   onCancel,
 }: {
   task?: TaskDetail;
-  picked?: { harness: string | null; project: string };
+  /** `model` set (even to null): a Recent setup, applied over a saved draft too. */
+  picked?: { harness: string | null; project: string; model?: string | null };
   /** The board, to pick dependencies from. */
   tasks: Task[];
   harnesses: HarnessInfo[];
@@ -37,13 +38,24 @@ export default function TaskForm({
   const [draft] = useState(() => (task ? null : loadDraft()));
   const [input, setInput] = useState<TaskInput>(
     () =>
-      (draft && { ...draft.input, depends_on: draft.input.depends_on ?? [] }) ?? {
+      (draft && {
+        ...draft.input,
+        depends_on: draft.input.depends_on ?? [],
+        ...(picked?.model !== undefined && {
+          harness: picked.harness ?? draft.input.harness,
+          project: picked.project,
+          model: picked.model,
+          // Another project's presets: start on its default.
+          sparse_preset:
+            picked.project === draft.input.project ? draft.input.sparse_preset : undefined,
+        }),
+      }) ?? {
         title: task?.title ?? "",
         body: task?.body ?? "",
         project: task?.project ?? picked?.project ?? "",
         // Empty means the server's default harness.
         harness: task?.harness ?? picked?.harness ?? "",
-        model: task?.model ?? null,
+        model: task?.model ?? picked?.model ?? null,
         use_worktree: task?.use_worktree ?? true,
         // A new task starts on the project's default preset (undefined).
         sparse_preset: task ? task.sparse_preset : undefined,

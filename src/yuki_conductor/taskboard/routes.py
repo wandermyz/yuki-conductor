@@ -291,6 +291,13 @@ def search_tasks(q: str = "", limit: int = Query(default=20, ge=1, le=100)):
     ]
 
 
+@router.get("/api/tasks/recent-setups")
+def recent_task_setups():
+    """The last five (harness, project, model) combinations tasks were created
+    with, for the board's Recent button. Before `/api/tasks/{task_id}` too."""
+    return taskboard.store.recent_setups()
+
+
 @router.put("/api/tasks/order")
 def reorder_tasks(body: OrderBody):
     _call(actions.reorder, body.ids)
