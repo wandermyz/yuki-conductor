@@ -703,3 +703,34 @@ def test_text_responses_are_gzipped(client):
     r = client.get(url, headers={"Accept-Encoding": "gzip"})
     assert r.headers["content-encoding"] == "gzip"
     assert "content-encoding" not in client.get(url, headers={"Accept-Encoding": "identity"}).headers
+
+
+def test_new_conversation_can_start_on_a_model(client):
+    conv = client.post("/api/conversations", json={"model": "sonnet"}).json()
+    assert conv["model"] == "sonnet"
+    r = client.post("/api/conversations", json={"model": "deleted-alias"})
+    assert r.status_code == 400 and "Unknown model alias" in r.json()["detail"]
+
+
+def test_recent_setups_are_the_last_five_distinct_combinations_written_in(client):
+    from yuki_conductor import web_server as ws
+
+    def start(project, model, *, write=True):
+        conv = client.post("/api/conversations", json={"project": project, "model": model}).json()
+        if write:
+            ws.conv_store.add_message(conv["id"], role="user", text="hi", attachments=[])
+        time.sleep(0.002)
+        return conv
+
+    start("a", None)
+    start("b", "sonnet")
+    start("a", None)  # repeated: counts once, as the newest
+    start("ignored", None, write=False)  # never written in, e.g. a cron thread
+    for p in ("c", "d", "e"):
+        start(p, "opus")
+
+    setups = client.get("/api/conversations/recent-setups").json()
+    assert [(s["project"], s["model"]) for s in setups] == [
+        ("e", "opus"), ("d", "opus"), ("c", "opus"), ("a", None), ("b", "sonnet"),
+    ]
+    assert {s["harness"] for s in setups} == {"claude-code"}

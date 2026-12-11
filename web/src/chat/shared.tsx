@@ -1,7 +1,8 @@
 /** Pieces the chat and the taskboard both draw. */
 import { useState } from "react";
+import type { MouseEvent } from "react";
 import { createPortal } from "react-dom";
-import type { HarnessInfo, ModelOption, Project, StreamStep } from "./api";
+import type { HarnessInfo, ModelOption, Project, RecentSetup, StreamStep } from "./api";
 import { HARNESS_ICONS } from "./harnessIcons";
 
 export function HarnessIcon({ name }: { name: string | null }) {
@@ -109,6 +110,110 @@ export function NewSessionPicker({
       </div>
     </div>,
     document.body,
+  );
+}
+
+/**
+ * The "Recent" button beside "+ New": a menu of the last few (agent, project,
+ * model) combinations, one click to start with one instead of going through
+ * `NewSessionPicker`. Setups this machine can no longer run (a disabled
+ * harness, a removed project or model alias) are left out.
+ *
+ * The menu is a portal positioned under the button, for the same reason the
+ * picker is one: the host view's button styles don't leak into it.
+ */
+/** Matches `.recent-setups-menu`'s width in chat.css. */
+const RECENT_MENU_WIDTH = 300;
+
+export function RecentSetupsButton({
+  load,
+  harnesses,
+  projects,
+  allowNoProject,
+  onPick,
+  className,
+}: {
+  load: () => Promise<RecentSetup[]>;
+  harnesses: HarnessInfo[];
+  projects: Project[];
+  allowNoProject: boolean;
+  onPick: (setup: RecentSetup) => void;
+  className?: string;
+}) {
+  const [anchor, setAnchor] = useState<DOMRect | null>(null);
+  const [setups, setSetups] = useState<RecentSetup[] | null>(null);
+
+  const open = (e: MouseEvent<HTMLButtonElement>) => {
+    setAnchor(e.currentTarget.getBoundingClientRect());
+    setSetups(null);
+    load()
+      .then(setSetups)
+      .catch((err) => {
+        console.error(err);
+        setSetups([]);
+      });
+  };
+  const close = () => setAnchor(null);
+
+  const usable = (setups ?? []).filter((s) => {
+    const h = harnesses.find((x) => x.name === s.harness);
+    if (harnesses.length > 0 && !h) return false;
+    if (s.project === null ? !allowNoProject : !projects.some((p) => p.name === s.project)) return false;
+    return !s.model || !h || h.models.some((m) => m.id === s.model);
+  });
+
+  return (
+    <>
+      <button className={className} onClick={anchor ? close : open} title="Start with a recent agent, project and model">
+        Recent
+      </button>
+      {anchor &&
+        createPortal(
+          <div className="recent-setups-overlay" onClick={close}>
+            <div
+              className="recent-setups-menu"
+              style={{
+                top: anchor.bottom + 4,
+                // Under the button, kept on screen at either edge.
+                left: Math.max(8, Math.min(anchor.left, window.innerWidth - RECENT_MENU_WIDTH - 8)),
+              }}
+              onClick={(e) => e.stopPropagation()}
+            >
+              {setups === null ? (
+                <div className="recent-setups-empty">Loading…</div>
+              ) : usable.length === 0 ? (
+                <div className="recent-setups-empty">Nothing recent yet</div>
+              ) : (
+                usable.map((s) => {
+                  const h = harnesses.find((x) => x.name === s.harness);
+                  const modelId = s.model ?? h?.default_model ?? null;
+                  const modelLabel = h?.models.find((m) => m.id === modelId)?.label ?? modelId;
+                  return (
+                    <button
+                      key={`${s.harness}|${s.project ?? ""}|${s.model ?? ""}`}
+                      className="project-picker-item harness-picker-item"
+                      onClick={() => {
+                        close();
+                        onPick(s);
+                      }}
+                    >
+                      <HarnessIcon name={s.harness} />
+                      <span className="harness-picker-text">
+                        <span className="project-picker-name">{s.project ?? "No project"}</span>
+                        <span className="project-picker-path">
+                          {h?.label ?? s.harness}
+                          {modelLabel && ` · ${modelLabel}${s.model ? "" : " (default)"}`}
+                        </span>
+                      </span>
+                    </button>
+                  );
+                })
+              )}
+            </div>
+          </div>,
+          document.body,
+        )}
+    </>
   );
 }
 

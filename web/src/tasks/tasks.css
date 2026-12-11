@@ -66,12 +66,19 @@
   font-size: 16px;
 }
 
-.tasks-view .task-board-header .task-new {
+/* Recent and + New sit together on the right. */
+.task-new-group {
+  display: flex;
+  gap: 6px;
+  margin-left: auto;
+}
+
+.tasks-view .task-board-header .task-new,
+.tasks-view .task-board-header .task-recent {
   font-size: 13px;
   padding: 0 12px;
   height: 28px;
   min-height: 0;
-  margin-left: auto;
   white-space: nowrap;
 }
 
@@ -1212,9 +1219,16 @@ a.pr-marker:hover {
     gap: 8px 10px;
   }
 
+  /* Second row: search, then Recent and + New. Too wide for the first
+     row, narrow enough to share the second. */
   .task-search {
     order: 1;
-    flex: 1 0 100%;
+    flex: 1 1 50%;
+    min-width: 0;
+  }
+
+  .task-new-group {
+    order: 1;
   }
 
   /* 16px keeps iOS Safari from auto-zooming on focus. */
@@ -1329,7 +1343,8 @@ a.pr-marker:hover {
     min-height: 34px;
   }
 
-  .tasks-view .task-board-header .task-new {
+  .tasks-view .task-board-header .task-new,
+  .tasks-view .task-board-header .task-recent {
     min-height: 0;
   }
 

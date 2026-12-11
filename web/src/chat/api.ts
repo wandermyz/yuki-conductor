@@ -130,13 +130,34 @@ export async function createConversation(
   title?: string,
   project?: string,
   harness?: string,
+  model?: string | null,
 ): Promise<Conversation> {
   const r = await fetch("/api/conversations", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ title: title ?? null, project: project ?? null, harness: harness ?? null }),
+    body: JSON.stringify({
+      title: title ?? null,
+      project: project ?? null,
+      harness: harness ?? null,
+      model: model ?? null,
+    }),
   });
   if (!r.ok) throw new Error("Failed to create conversation");
+  return r.json();
+}
+
+/** An (agent, project, model) combination something was started with.
+ *  `model` null: the harness default. */
+export interface RecentSetup {
+  harness: string;
+  project: string | null;
+  model: string | null;
+}
+
+/** The last five setups of conversations the user has written in, newest first. */
+export async function listRecentConversationSetups(): Promise<RecentSetup[]> {
+  const r = await fetch("/api/conversations/recent-setups");
+  if (!r.ok) throw new Error("Failed to list recent setups");
   return r.json();
 }
 

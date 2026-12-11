@@ -556,6 +556,7 @@ def create_api() -> FastAPI:
         title: str | None = None
         project: str | None = None
         harness: str | None = None  # None: the default harness; fixed for the conversation's life
+        model: str | None = None  # None: the harness default
 
     class ConversationUpdate(BaseModel):
         title: str | None = None
@@ -648,10 +649,25 @@ def create_api() -> FastAPI:
             raise HTTPException(
                 status_code=400, detail=f"Harness {harness!r} isn't enabled on this machine"
             )
+        model = (body.model or "").strip() or None
+        if model:
+            try:
+                load_harness_models(harness).resolve(model)
+            except ModelConfigError as exc:
+                raise HTTPException(status_code=400, detail=str(exc)) from None
         conv = conv_store.create_conversation(
             platform="web", title=body.title, project=body.project, harness=harness
         )
+        if model:
+            conv_store.set_model(conv.id, model)
+            conv = conv_store.get_conversation(conv.id)
         return _conv_to_dict(conv)
+
+    @api.get("/api/conversations/recent-setups")
+    def recent_conversation_setups():
+        """The last five (harness, project, model) combinations, for the chat's
+        Recent button. Registered before `/api/conversations/{conv_id}`."""
+        return conv_store.recent_setups()
 
     @api.post("/api/tasks/{task_id}/conversation", status_code=201)
     def start_task_conversation(task_id: int):

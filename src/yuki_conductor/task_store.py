@@ -631,6 +631,23 @@ class TaskStore:
             finally:
                 con.close()
 
+    def recent_setups(self, limit: int = 5) -> list[dict]:
+        """The last `limit` distinct (harness, project, model) combinations
+        tasks were created with, newest first. Archived tasks count too: the
+        choice was made either way."""
+        with self._lock:
+            con = self._connect()
+            try:
+                rows = con.execute(
+                    "SELECT harness, project, model FROM tasks "
+                    "GROUP BY harness, project, model "
+                    "ORDER BY MAX(created_at) DESC LIMIT ?",
+                    (limit,),
+                ).fetchall()
+            finally:
+                con.close()
+        return [{"harness": h, "project": p, "model": m} for h, p, m in rows]
+
     def running_counts(self) -> dict[str, int]:
         """In Progress tasks per harness."""
         with self._lock:

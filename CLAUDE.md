@@ -216,6 +216,21 @@ it waited on died with the old daemon. Archive and delete drop the queue.
 Heartbeat ticks don't count as turns: a message sent during one waits on the
 turn guard as before.
 
+### Recent setups
+
+A **Recent** button beside **+ New** in the chat sidebar and the Tasks header
+(`RecentSetupsButton` in `web/src/chat/shared.tsx`) lists the last five
+distinct (harness, project, model) combinations and starts with one in a
+click, skipping the agent and project picker: a chat is created at once
+(`POST /api/conversations` takes `model`), a task opens its form prefilled
+(applied over a saved draft). Nothing is stored for it; the lists are queries
+over existing rows, newest `created_at` first, archived rows included:
+`ConversationStore.recent_setups` (`GET /api/conversations/recent-setups`,
+web conversations with at least one user message, so cron threads and
+abandoned chats don't count; a conversation's *current* model) and
+`TaskStore.recent_setups` (`GET /api/tasks/recent-setups`). The menu drops a
+setup whose harness, project or model alias no longer exists.
+
 ### Conversation search
 
 The search box at the top of the chat sidebar calls `GET /api/search?q=`,
