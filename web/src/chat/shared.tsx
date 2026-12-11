@@ -5,8 +5,10 @@ import type { HarnessInfo, ModelOption, Project, StreamStep } from "./api";
 import { HARNESS_ICONS } from "./harnessIcons";
 
 export function HarnessIcon({ name }: { name: string | null }) {
-  const src = name ? HARNESS_ICONS[name] : undefined;
-  return src ? <img className="harness-icon" src={src} alt="" aria-hidden="true" /> : null;
+  const [failed, setFailed] = useState<string>();
+  if (name && failed === name) return <span className="chat-list-harness">{name}</span>;
+  const src = name ? HARNESS_ICONS[name] ?? `/api/harnesses/${encodeURIComponent(name)}/icon` : undefined;
+  return src ? <img className="harness-icon" src={src} onError={() => { if (name) setFailed(name); }} alt="" aria-hidden="true" /> : null;
 }
 
 /**
