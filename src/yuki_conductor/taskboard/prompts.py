@@ -9,8 +9,9 @@ heartbeat tick replaces the follow-up with the heartbeat's prompt.
 import re
 from datetime import datetime
 
+from yuki_conductor import taskboard
 from yuki_conductor.messaging.web_platform import resolve_file
-from yuki_conductor.task_store import Task, TaskComment
+from yuki_conductor.task_store import DONE, STATUS_LABELS, Task, TaskComment
 from yuki_conductor.taskboard.sparse import ALWAYS_SPARSE
 
 # A file pasted in the web UI is referenced inline as `![name](/api/files/<id>)`
@@ -57,6 +58,44 @@ def sparse_note(paths: list[str]) -> str:
     )
 
 
+def _dependency_line(dep: Task | None, dep_id: int) -> str:
+    if dep is None or dep.archived_at is not None:
+        return f"- #{dep_id}: archived, no longer counts"
+    line = f"- #{dep.id} {dep.title}: {STATUS_LABELS[dep.status]}"
+    if dep.pr_url:
+        line += f", PR {dep.pr_url}" + (" (merged)" if dep.pr_state == "MERGED" else "")
+    if dep.branch:
+        line += f", branch `{dep.branch}`"
+    return line
+
+
+def dependencies_note(ids: list[int]) -> str:
+    """The tasks this one depends on: each one's state, PR and branch. One
+    that's still in review isn't merged, so its changes aren't in this
+    checkout, and the agent has to know that to build on it."""
+    deps = {i: taskboard.store.get(i) for i in ids}
+    lines = "\n".join(_dependency_line(deps[i], i) for i in ids)
+    note = (
+        "This task depends on the tasks below, and was held back until each was Ready "
+        "for Review or Done: it builds on their work. `yuki-conductor task show <id>` "
+        f"reads one, with its description and timeline.\n\n{lines}"
+    )
+    unmerged = [
+        d for d in deps.values()
+        if d and d.archived_at is None and d.status != DONE and d.pr_state != "MERGED"
+    ]
+    if unmerged:
+        note += (
+            "\n\nNot everything above is merged yet, so those changes are **not** in your "
+            "checkout and may still change in review. If your work needs them, bring them "
+            "in from the dependency's branch (`git fetch origin <branch>`, then merge or "
+            "rebase onto `origin/<branch>`), and say in your reply and in any PR you open "
+            "that it builds on that PR and must be merged after it. If you don't need "
+            "them, keep your change independent of theirs."
+        )
+    return note
+
+
 def _task_header(task: Task, cwd: str) -> str:
     where = f"Project: {task.project}, working directory: {cwd}"
     if task.branch:
@@ -64,11 +103,7 @@ def _task_header(task: Task, cwd: str) -> str:
     if task.sparse_paths:
         where += "\n\n" + sparse_note(task.sparse_paths)
     if task.depends_on:
-        ids = ", ".join(f"#{i}" for i in task.depends_on)
-        where += (
-            f"\n\nThis task depends on {ids}, which had to be done before it could start; "
-            "`yuki-conductor task show <id>` reads one."
-        )
+        where += "\n\n" + dependencies_note(task.depends_on)
     return (
         f"# Task #{task.id}: {task.title}\n\n"
         f"{where}\n\n"

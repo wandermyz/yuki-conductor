@@ -512,7 +512,7 @@ export default function TaskDetail({
           (task.status === "todo" || task.status === "draft" || task.status === "waiting") && (
           <p className="task-note">
             ⏳ Starts once {task.blocked_by.map((id) => `#${id}`).join(", ")}{" "}
-            {task.blocked_by.length === 1 ? "is" : "are"} done.
+            {task.blocked_by.length === 1 ? "is" : "are"} in review or done.
           </p>
         )}
         {task.status === "waiting" && !waitsOnDependencies && (

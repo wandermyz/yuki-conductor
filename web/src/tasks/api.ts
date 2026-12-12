@@ -63,7 +63,7 @@ export interface Task {
   parent_task_id: number | null;
   /** Tasks that must be Done before this one is first picked up. */
   depends_on: number[];
-  /** The dependencies still holding back its first pickup. */
+  /** The dependencies still holding back its first pickup (not yet Ready for Review or Done). */
   blocked_by: number[];
   cleanup_error: string | null;
   editable: boolean;

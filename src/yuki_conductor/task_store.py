@@ -44,6 +44,8 @@ STATUS_LABELS = {
 
 # A task nobody has picked up yet can be edited in these.
 EDITABLE_STATUSES = (DRAFT, TODO, WAITING)
+# A dependency in one of these no longer holds back the tasks that wait on it.
+DEPENDENCY_MET = (READY_FOR_REVIEW, DONE)
 
 COMMENT_AUTHORS = ("user", "agent", "system", "github")
 
@@ -108,7 +110,7 @@ class Task:
     # Set while a heartbeat tick runs (In Progress): where a quiet tick
     # returns the task. Cleared by any other status change.
     heartbeat_return_status: str | None = None
-    # Tasks that must be Done before this one is first picked up.
+    # Tasks that must reach Ready for Review or Done before this one is first picked up.
     depends_on: list[int] = field(default_factory=list)
     # The sparse checkout the worktree is limited to: the preset's name, for
     # display, and a snapshot of its paths taken when the task was saved, so
@@ -391,8 +393,9 @@ class TaskStore:
 
         Only a task that was never picked up waits: once it has run, a
         dependency reopened later doesn't hold back its follow-up turns. A
-        dependency waits until it's Done; an archived (or missing) one no
-        longer counts.
+        dependency holds it back until it's Ready for Review or Done
+        (`DEPENDENCY_MET`): its work is up for review, which is enough for the
+        next task to build on. An archived (or missing) one no longer counts.
         """
         with self._lock:
             con = self._connect()
@@ -401,8 +404,9 @@ class TaskStore:
                     "SELECT t.id, dep.id FROM tasks t, json_each(t.depends_on) d "
                     "JOIN tasks dep ON dep.id = d.value "
                     "WHERE t.started_at IS NULL AND t.archived_at IS NULL "
-                    "AND dep.status != ? AND dep.archived_at IS NULL ORDER BY t.id, dep.id",
-                    (DONE,),
+                    "AND dep.status NOT IN (?, ?) AND dep.archived_at IS NULL "
+                    "ORDER BY t.id, dep.id",
+                    DEPENDENCY_MET,
                 ).fetchall()
             finally:
                 con.close()

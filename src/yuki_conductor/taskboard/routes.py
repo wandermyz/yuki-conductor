@@ -116,7 +116,7 @@ def serialize_task(
         "pr_state": task.pr_state,
         "parent_task_id": task.parent_task_id,
         "depends_on": task.depends_on,
-        # The dependencies that aren't Done yet, while they hold back its first pickup.
+        # The dependencies not yet in review or Done, while they hold back its first pickup.
         "blocked_by": blocked.get(task.id, []),
         "cleanup_error": task.cleanup_error,
         "editable": task.editable,
@@ -188,7 +188,7 @@ class TaskCreate(BaseModel):
     attachment_ids: list[str] = []  # /api/uploads ids (web)
     parent_task_id: int | None = None
     draft: bool = False  # saved, but not queued for pickup
-    depends_on: list[int] = []  # task ids that must be Done before pickup
+    depends_on: list[int] = []  # task ids that must reach Ready for Review or Done before pickup
     # A sparse preset of the project; null: full checkout. Left out: the
     # parent's (for a follow-up) or the project's default.
     sparse_preset: str | None = None

@@ -143,6 +143,28 @@ def test_dependency_done_frees_the_task_in_its_place(client):
     assert [t.id for t in taskboard.store.list_status(TODO)] == [task["id"], later["id"]]
 
 
+def test_dependency_ready_for_review_frees_the_task(client):
+    """Work up for review is enough to build on: the chain doesn't wait for the merge."""
+    dep = _create(client)
+    task = _create(client, depends_on=[dep["id"]])
+    assert _status(task["id"]) == WAITING
+    h = Harvester(run_turn=lambda task_id: None)
+    transitions.add_listener(h.on_transition)
+    claim(dep["id"])
+    transition(dep["id"], NEEDS_INPUT, reason="x")
+    h.tick()
+    assert _status(task["id"]) == WAITING  # Needs Input isn't review
+    transition(dep["id"], TODO, reason="x")
+    claim(dep["id"])
+    h._wake.clear()
+    transition(dep["id"], READY_FOR_REVIEW, reason="x")
+    assert h._wake.is_set()  # the move wakes the harvester
+    taskboard.board_state.set_paused(True)
+    h.tick()
+    assert _status(task["id"]) == TODO
+    assert _moves(task["id"])[-1] == "Waiting → To Do: dependencies done"
+
+
 def test_dependency_archived_frees_the_task(client):
     dep = _create(client, draft=True)
     task = _create(client, depends_on=[dep["id"]])

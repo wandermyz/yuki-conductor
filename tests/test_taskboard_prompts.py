@@ -86,8 +86,39 @@ def test_reopened_follow_up_names_the_new_worktree():
 def test_first_turn_names_dependencies():
     dep = _task()
     task = taskboard.store.update_fields(_task().id, depends_on=[dep.id])
-    assert f"This task depends on #{dep.id}" in prompts.first_turn(task, [], "/repo")
+    text = prompts.first_turn(task, [], "/repo")
+    assert "This task depends on the tasks below" in text
+    assert f"- #{dep.id} Add a cache: To Do" in text
     assert "depends on" not in prompts.first_turn(dep, [], "/repo")
+
+
+def test_dependency_in_review_is_flagged_as_unmerged():
+    dep = _task()
+    taskboard.store.update_fields(
+        dep.id, branch="task/1-add-a-cache", pr_url="https://github.com/o/r/pull/7", pr_state="OPEN",
+    )
+    taskboard.store.set_status(dep.id, "ready_for_review", expected="todo")
+    task = taskboard.store.update_fields(_task().id, depends_on=[dep.id])
+    text = prompts.first_turn(task, [], "/repo")
+    assert (
+        f"- #{dep.id} Add a cache: Ready for Review, PR https://github.com/o/r/pull/7, "
+        "branch `task/1-add-a-cache`"
+    ) in text
+    assert "**not** in your checkout" in text
+    assert "git fetch origin <branch>" in text
+
+
+def test_merged_dependency_needs_no_branch_advice():
+    dep = _task()
+    taskboard.store.update_fields(dep.id, pr_url="https://github.com/o/r/pull/7", pr_state="MERGED")
+    taskboard.store.set_status(dep.id, "done", expected="todo")
+    gone = _task()
+    taskboard.store.archive(gone.id, expected="todo")
+    task = taskboard.store.update_fields(_task().id, depends_on=[dep.id, gone.id])
+    text = prompts.first_turn(task, [], "/repo")
+    assert f"- #{dep.id} Add a cache: Done, PR https://github.com/o/r/pull/7 (merged)" in text
+    assert f"- #{gone.id}: archived, no longer counts" in text
+    assert "not** in your checkout" not in text
 
 
 def test_first_turn_describes_a_sparse_checkout():

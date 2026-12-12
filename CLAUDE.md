@@ -464,8 +464,12 @@ PRD and implementation plan are `docs/plans/2026-10-18-taskboard*.md`.
   `docs/plans/2026-11-18-sparse-checkout-presets.md`.
 - **Dependencies**: `tasks.depends_on` (a JSON list of ids; the form's
   "Waits for", `task create --depends-on ID`) holds a task's *first* pickup
-  until each of them is Done; once it has run, a reopened dependency no
-  longer holds it back. `TaskStore.blocked_by()` is the one query for that
+  until each of them is Ready for Review or Done (`task_store.DEPENDENCY_MET`:
+  work up for review is enough to build on, so a chain runs in parallel with
+  review); once it has run, a dependency that moves back no longer holds it
+  back. Its prompts' header lists each dependency's status, PR and branch
+  (`prompts.dependencies_note`), and warns when one isn't merged, so its
+  changes aren't in the worktree and the agent has to pull its branch in. `TaskStore.blocked_by()` is the one query for that
   (an archived dependency stops counting); the API serves it as
   `blocked_by`, and the detail as `dependencies` / `dependents`.
   `actions._check_dependencies` rejects unknown ids, self and cycles.
@@ -475,7 +479,7 @@ PRD and implementation plan are `docs/plans/2026-10-18-taskboard*.md`.
   and freed never-started Waiting tasks back to To Do (keeping their
   `sort_order`). `actions` call it after create, queue, a `depends_on` edit,
   a comment and archive; the harvester runs it at the top of every tick
-  (paused or not), which catches a dependency going Done (its transition
+  (paused or not), which catches a dependency reaching review or Done (its transition
   wakes the harvester), archives and restarts. The harvester still skips
   blocked To Do tasks as a safety net. The board shows To Do in `sort_order`.
 - **Harvester** (`harvester.py`): picks To Do tasks in `sort_order`, per
