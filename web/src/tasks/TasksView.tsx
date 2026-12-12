@@ -159,7 +159,7 @@ function TaskCard({
           (waiting ? <HeartbeatChip hb={task.heartbeat} /> : <HeartbeatMark hb={task.heartbeat} />)}
         {task.comment_count ? <span>💬 {task.comment_count}</span> : null}
         {task.blocked_by.length > 0 && (
-          <span className="task-row-blocked" title="Starts once these tasks are Done">
+          <span className="task-row-blocked" title="Starts once these tasks are Ready for Review or Done">
             ⏳ waits for {task.blocked_by.map((id) => `#${id}`).join(", ")}
           </span>
         )}

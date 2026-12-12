@@ -227,13 +227,13 @@ def test_create_with_dependencies_and_show_them(api, capsys):
     main(["task", "create", "--project", "proj", "--title", "Later",
           "--depends-on", str(a.id), "--depends-on", str(b.id)])
     out = capsys.readouterr().out
-    assert f"It starts once #{a.id}, #{b.id} are done" in out
+    assert f"It starts once #{a.id}, #{b.id} are in review or done" in out
     created = taskboard.store.list_tasks()[-1]
     assert created.depends_on == [a.id, b.id]
     main(["task", "show", str(created.id)])
     out = capsys.readouterr().out
     assert f"- Depends on: #{a.id} Fix it (todo)" in out
-    assert f"- Waiting on #{a.id}, #{b.id} to be done before it starts" in out
+    assert f"- Waiting on #{a.id}, #{b.id} to reach review or be done before it starts" in out
     main(["task", "show", str(a.id)])
     assert f"- Blocks: #{created.id} Later (waiting)" in capsys.readouterr().out
     main(["task", "list", "--status", "waiting"])

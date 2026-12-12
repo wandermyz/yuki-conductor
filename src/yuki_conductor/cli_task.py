@@ -57,7 +57,7 @@ def register(sub) -> argparse.ArgumentParser:
     create.add_argument("--draft", action="store_true", help="Save it without queueing it")
     create.add_argument(
         "--depends-on", action="append", type=int, default=[], metavar="ID",
-        help="A task that must be done before this one starts (repeatable)",
+        help="A task that must be in review or done before this one starts (repeatable)",
     )
     checkout = create.add_mutually_exclusive_group()
     checkout.add_argument(
@@ -148,7 +148,7 @@ def format_task(task: dict) -> str:
         lines.append(f"- Blocks: #{dep['id']} {dep['title']} ({dep['status']})")
     if task.get("blocked_by"):
         waiting = ", ".join(f"#{i}" for i in task["blocked_by"])
-        lines.append(f"- Waiting on {waiting} to be done before it starts")
+        lines.append(f"- Waiting on {waiting} to reach review or be done before it starts")
     for att in task["attachments"]:
         lines.append(f"- Attachment: {att['path']}")
     lines += ["", task["body"] or "_(no description)_", "", "## Timeline"]
@@ -250,7 +250,7 @@ def handle(args) -> None:
             print(f"Sparse checkout: {t['sparse_preset']} ({', '.join(t['sparse_paths'])})")
         if t.get("blocked_by"):
             waiting = ", ".join(f"#{i}" for i in t["blocked_by"])
-            print(f"It starts once {waiting} {'is' if len(t['blocked_by']) == 1 else 'are'} done")
+            print(f"It starts once {waiting} {'is' if len(t['blocked_by']) == 1 else 'are'} in review or done")
     elif cmd == "queue":
         api_request("POST", f"/api/tasks/{args.id}/queue", what="Queue")
         print(f"Queued task #{args.id}")

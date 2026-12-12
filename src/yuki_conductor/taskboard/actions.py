@@ -154,7 +154,8 @@ def create(
     sparse_preset: str | None | object = PROJECT_DEFAULT,
 ) -> Task:
     """`draft`: save it without queueing it; `queue` sends it to To Do later.
-    `depends_on`: tasks that must be Done before this one is picked up; while
+    `depends_on`: tasks that must be Ready for Review or Done before this one is
+    picked up; while
     any isn't, it waits in Waiting.
     `sparse_preset`: a preset name of the project, None for a full checkout."""
     harness = harness or default_harness()

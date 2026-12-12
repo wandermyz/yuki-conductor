@@ -3,7 +3,7 @@
 One loop thread first moves never-started tasks between To Do and Waiting
 as their dependencies say (`settle_dependencies`), then walks the queue in
 order and starts each task whose
-dependencies are all Done, whose harness is enabled, has a free slot (`config.taskboard_limit`), and isn't paused
+dependencies are all Ready for Review or Done, whose harness is enabled, has a free slot (`config.taskboard_limit`), and isn't paused
 board-wide. Each picked task runs on its own thread via `runner.run_turn`.
 Due heartbeat ticks on waiting tasks are picked up the same way, after the
 queue (see `heartbeat.py`).
@@ -14,7 +14,7 @@ import threading
 
 from yuki_conductor import config, heartbeat, taskboard
 from yuki_conductor.harness import HARNESSES
-from yuki_conductor.task_store import DONE, IN_PROGRESS, TODO
+from yuki_conductor.task_store import DONE, IN_PROGRESS, READY_FOR_REVIEW, TODO
 from yuki_conductor.taskboard import runner
 from yuki_conductor.taskboard.transitions import (
     TransitionEvent,
@@ -42,8 +42,8 @@ class Harvester:
         self._wake.set()
 
     def on_transition(self, event: TransitionEvent) -> None:
-        # Done may unblock a task that depends on it.
-        if event.to_status in (TODO, DONE):
+        # Ready for Review or Done may unblock a task that depends on it.
+        if event.to_status in (TODO, READY_FOR_REVIEW, DONE):
             self.wake()
 
     def running(self) -> dict[str, int]:

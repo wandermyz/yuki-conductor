@@ -15,7 +15,8 @@ The taskboard is a queue of agent tasks. yuki-conductor picks each one up as
 its harness has capacity, runs an agent on it in the task's project (often in
 its own git worktree), and moves it through **To Do → In Progress → Needs
 Input / Ready for Review → Done**. A task can also sit in **Waiting**: before
-its first turn while the tasks it depends on aren't Done yet, or between turns
+its first turn while the tasks it depends on aren't Ready for Review or Done
+yet, or between turns
 while a heartbeat watches something for it. The user follows along in the web
 UI's Tasks tab and gets a notification when a task needs them (never for
 Waiting).
@@ -110,9 +111,8 @@ of a heartbeat tick that didn't `<notify>`), and the board watches the PR:
 - New review comments come back to you as a new turn.
 - A merge (or close) finishes the task and cleans up its worktree.
 
-The board only checks PRs every few minutes, and tasks that wait on this one
-stay blocked until it's Done. So if you merge a PR yourself, mark its task done
-in the same turn: `yuki-conductor task done` for your own task's PR, or
+The board only checks PRs every few minutes, so if you merge a PR yourself,
+mark its task done in the same turn: `yuki-conductor task done` for your own task's PR, or
 `yuki-conductor task done <id>` for another task's PR (`task list --status
 ready_for_review` shows which task owns it).
 
@@ -156,9 +156,11 @@ yuki-conductor task create --project my-app --title "Add rate limiting" --worktr
   the user (or `yuki-conductor task queue <id>`) queues it. Use it when the
   user wants to write a task now and start it later.
 - `--depends-on ID` (repeatable) keeps the task in Waiting until each of
-  those tasks is Done, then moves it to To Do, e.g. to chain "implement" →
-  "write the migration guide". Only its first pickup waits; an archived
-  dependency stops counting.
+  those tasks is Ready for Review or Done, then moves it to To Do, e.g. to
+  chain "implement" → "write the migration guide". A dependency in review
+  isn't merged yet; the dependent's first prompt lists each dependency's
+  state, PR and branch so its agent can build on that branch if it needs to.
+  Only its first pickup waits; an archived dependency stops counting.
 
 A task created from inside a task is linked to it as a follow-up. That link is
 informational only: the new task runs on its own, and nothing waits for it

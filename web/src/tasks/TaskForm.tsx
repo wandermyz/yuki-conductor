@@ -294,7 +294,7 @@ export default function TaskForm({
           {dependable.length > 0 && (
             <select
               value=""
-              title="This task isn't picked up until every task it waits for is Done"
+              title="This task isn't picked up until every task it waits for is Ready for Review or Done"
               onChange={(e) => e.target.value && set("depends_on", [...input.depends_on, Number(e.target.value)])}
             >
               <option value="">{input.depends_on.length ? "Add another task…" : "Add a task to finish first…"}</option>
