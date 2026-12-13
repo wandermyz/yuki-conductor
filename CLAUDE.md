@@ -65,7 +65,7 @@ src/yuki_conductor/
 web/                — React + Vite frontend (pnpm, TypeScript)
   src/tasks/          — the Tasks tab (list, detail, form)
   src/heartbeat/      — read-only heartbeat indicators, shared by Chat and Tasks
-  src/Markdown.tsx    — shared Markdown renderer; ```mermaid via pele
+  src/Markdown.tsx    — shared Markdown renderer; ```mermaid via pele; `breaks` (softBreaks.ts) keeps single newlines in user-typed text
 plugins/
   yuki-conductor/   — bundled skill plugin, injected into every session (cron, send, task, heartbeat skills)
   slack/            — bundled channel plugin (Slack Socket Mode)

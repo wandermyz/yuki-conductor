@@ -186,7 +186,7 @@ export default function TaskForm({
         </div>
         {preview ? (
           <div className="task-form-preview">
-            {input.body.trim() ? <Markdown text={input.body} /> : <p className="placeholder">Nothing to preview</p>}
+            {input.body.trim() ? <Markdown text={input.body} breaks /> : <p className="placeholder">Nothing to preview</p>}
           </div>
         ) : (
           <textarea

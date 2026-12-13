@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import ReactMarkdown from "react-markdown";
 import type { Components } from "react-markdown";
 import remarkGfm from "remark-gfm";
+import remarkSoftBreaks from "./softBreaks";
 
 /**
  * A ```mermaid block rendered as SVG by pele (https://github.com/obsidianmd/pele).
@@ -76,11 +77,25 @@ const components: Components = {
   },
 };
 
-/** GitHub-flavoured Markdown with Mermaid diagrams. */
-export default function Markdown({ text, className }: { text: string; className?: string }) {
+const GFM = [remarkGfm];
+const GFM_BREAKS = [remarkGfm, remarkSoftBreaks];
+
+/**
+ * GitHub-flavoured Markdown with Mermaid diagrams. `breaks` renders a single
+ * newline as a line break, Obsidian-style: for text the user typed.
+ */
+export default function Markdown({
+  text,
+  className,
+  breaks,
+}: {
+  text: string;
+  className?: string;
+  breaks?: boolean;
+}) {
   return (
     <div className={`markdown ${className ?? ""}`}>
-      <ReactMarkdown remarkPlugins={[remarkGfm]} components={components}>
+      <ReactMarkdown remarkPlugins={breaks ? GFM_BREAKS : GFM} components={components}>
         {text}
       </ReactMarkdown>
     </div>
