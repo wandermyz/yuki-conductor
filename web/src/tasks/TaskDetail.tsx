@@ -24,6 +24,7 @@ import {
 import type { TaskAttachment, TaskComment, TaskDetail as Detail } from "./api";
 import { PrMarker, StatusBadge } from "./common";
 import { HeartbeatChip } from "../heartbeat/Heartbeat";
+import { loadCommentDraft, saveCommentDraft } from "./draft";
 import { formatWhen } from "./format";
 
 const IMAGE_RE = /\.(png|jpe?g|gif|webp|svg)$/i;
@@ -205,9 +206,15 @@ export default function TaskDetail({
   /** False while another tab is showing: the view stays mounted, hidden. */
   visible: boolean;
 }) {
-  const [draft, setDraft] = useState("");
-  const [quoteId, setQuoteId] = useState<number | null>(null);
-  const [uploads, setUploads] = useState<AttachmentRef[]>([]);
+  // The composer is kept per task (this view is keyed by task id), so a
+  // comment in progress survives switching tasks and a reload.
+  const [saved] = useState(() => loadCommentDraft(task.id));
+  const [draft, setDraft] = useState(saved?.text ?? "");
+  const [quoteId, setQuoteId] = useState<number | null>(saved?.quoteId ?? null);
+  const [uploads, setUploads] = useState<AttachmentRef[]>(saved?.uploads ?? []);
+  useEffect(() => {
+    saveCommentDraft(task.id, { text: draft, quoteId, uploads });
+  }, [task.id, draft, quoteId, uploads]);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [showSession, setShowSession] = useState(false);
