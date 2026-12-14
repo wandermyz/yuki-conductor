@@ -856,33 +856,26 @@
   padding: 0;
 }
 
+/* Pulses opacity, which the compositor animates on its own. A gradient slid
+   behind `background-clip: text` would repaint the text on every display
+   frame for the whole turn, which shows up as CPU in the page and the app
+   embedding it. */
 .responding-shimmer {
   align-self: flex-start;
   font-size: 14px;
   font-style: italic;
   padding: 4px;
-  background: linear-gradient(
-    90deg,
-    var(--text) 0%,
-    var(--text) 35%,
-    var(--text-h) 50%,
-    var(--text) 65%,
-    var(--text) 100%
-  );
-  background-size: 200% 100%;
-  -webkit-background-clip: text;
-  background-clip: text;
-  -webkit-text-fill-color: transparent;
-  color: transparent;
-  animation: shimmer-slide 1.8s linear infinite;
+  color: var(--text);
+  animation: responding-pulse 1.8s ease-in-out infinite;
 }
-
-@keyframes shimmer-slide {
-  0% {
-    background-position: 100% 0;
+@keyframes responding-pulse {
+  50% {
+    opacity: 0.45;
   }
-  100% {
-    background-position: -100% 0;
+}
+@media (prefers-reduced-motion: reduce) {
+  .responding-shimmer {
+    animation: none;
   }
 }
 
