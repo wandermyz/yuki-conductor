@@ -2,6 +2,7 @@ import { ModelPicker } from "./shared";
 import { useCallback, useEffect, useRef, useState } from "react";
 import ReactMarkdown from "react-markdown";
 import remarkGfm from "remark-gfm";
+import remarkSoftBreaks from "../softBreaks";
 import {
   cancelProcessing,
   createConversation,
@@ -632,7 +633,8 @@ function MessageBubble({
       {msg.text && (
         <div className="bubble-text markdown">
           <ReactMarkdown
-            remarkPlugins={[remarkGfm]}
+            // What the user typed keeps its line breaks, Obsidian-style.
+            remarkPlugins={msg.role === "user" ? [remarkGfm, remarkSoftBreaks] : [remarkGfm]}
             components={{
               a: ({ node: _node, ...props }) => (
                 <a {...props} target="_blank" rel="noreferrer" />

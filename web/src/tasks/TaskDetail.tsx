@@ -555,7 +555,7 @@ export default function TaskDetail({
             <span className="task-comment-time">{formatWhen(task.created_at)}</span>
           </div>
           {task.body.trim() ? (
-            <Markdown text={task.body} />
+            <Markdown text={task.body} breaks />
           ) : (
             <p className="placeholder">No description.</p>
           )}
@@ -589,7 +589,7 @@ export default function TaskDetail({
                   ↪ replying to #{c.quote_comment_id}
                 </button>
               )}
-              <Markdown text={c.body} />
+              <Markdown text={c.body} breaks={c.author === "user"} />
               <Attachments items={c.attachments} />
             </article>
           ),
